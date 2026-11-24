@@ -1,18 +1,24 @@
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 
-"""Crea los marcadores de la web (modulo `bookmark`) para sandra y javier.
+"""Crea los marcadores de la web (modulo `bookmark`) que usa almacen.
 
-No migra nada de otra base: los dos marcadores estan definidos aqui, con sus
-chips de busqueda, y se crean tal cual en la base que se indique (por defecto
+No migra nada de otra base: los marcadores estan definidos aqui, con sus chips
+de busqueda, y se crean tal cual en la base que se indique (por defecto
 produccion). Asi no depende de que devel tenga esos marcadores ni de que sus
 ids coincidan.
 
   - Quants: stock.quant, accion stock.dashboard_open_quants, con filtro por
     ubicacion (control de calidad, devoluciones y rechazado) y agrupado por
-    ubicacion.
+    ubicacion. Para sandra.garcia y javier.decastro.
   - Movimientos pendientes: stock.move.line, accion stock.stock_move_line_action,
     menu stock.menu_stock_root, con filtro "Pendiente", agrupado por ubicacion y
-    el mismo filtro de ubicaciones sobre la ubicacion de origen.
+    el mismo filtro de ubicaciones sobre la ubicacion de origen. Para
+    sandra.garcia y javier.decastro.
+  - Expediciones pendientes: stock.picking, accion
+    stock.action_picking_tree_outgoing (Operaciones de almacen > Entregas), con
+    un unico chip de tipo "favorite" que aplica el filtro por defecto del
+    usuario (ir.filters) "Expediciones pendientes": salidas que no estan hechas
+    ni canceladas. Para montse.garcia y diego.garcia.
 
 Las ubicaciones se buscan por nombre completo en la base de destino, porque sus
 ids no tienen por que coincidir entre bases (en produccion CY01/Rechazado
@@ -20,13 +26,18 @@ Calidad es 263 y en desarrollo 260).
 
 Los chips de `search.history` se crean con el usuario destinatario: la regla de
 registro del modulo solo los muestra a los de su lista, y sin eso el marcador se
-abriria sin filtros.
+abriria sin filtros. Igual pasa con el filtro por defecto: `ir.filters` es
+privado de cada usuario (`user_id`) y el chip "favorite" apunta a ese registro
+por `favorite_id`, asi que cada usuario necesita el suyo.
 
-Es idempotente: si el usuario ya tiene el marcador (mismo nombre y accion), se
-salta.
+Es idempotente: si el usuario ya tiene el marcador (mismo nombre y accion) se
+salta y solo completa lo que falte (chips sin enlazar); si el filtro por defecto
+ya existe y coincide no se toca, y si no coincide se corrige.
 
     python3 migracion_pharmadus_8_18/scripts/create_bookmarks.py
     python3 migracion_pharmadus_8_18/scripts/create_bookmarks.py --write
+    python3 migracion_pharmadus_8_18/scripts/create_bookmarks.py \\
+        --user diego.garcia@pharmadus.com --write
 """
 
 import argparse
@@ -41,10 +52,10 @@ if PARENT_DIR not in sys.path:
 
 from scripts.odoo_xmlrpc import OdooXmlRpcClient
 
-USUARIOS = [
-    "sandra.garcia@pharmadus.com",
-    "javier.decastro@pharmadus.com",
-]
+USUARIO_SANDRA = "sandra.garcia@pharmadus.com"
+USUARIO_JAVIER = "javier.decastro@pharmadus.com"
+USUARIO_MONTSE = "montse.garcia@pharmadus.com"
+USUARIO_DIEGO = "diego.garcia@pharmadus.com"
 
 UBICACION_CALIDAD = "CY01/Control de calidad"
 UBICACION_DEVOLUCIONES = "CY01/Devoluciones de Material"
@@ -56,9 +67,25 @@ PLANTILLA_DOMINIO = (
     '["|", ("%s", "=", {calidad}), ("%s", "in", [{devoluciones}, {rechazado}])]'
 )
 
+# Filtro por defecto (ir.filters) de "Expediciones pendientes". Se copia tal
+# cual del que crea la interfaz en Operaciones de almacen > Entregas con
+# "guardar busqueda actual" y "filtro por defecto": dominio, contexto y orden
+# van como los guarda Odoo, no como los escribe el usuario.
+FILTRO_EXPEDICIONES = {
+    "name": "Expediciones pendientes",
+    "domain": (
+        '["&", ("picking_type_code", "=", "outgoing"),'
+        ' ("state", "not in", ["done", "cancel"])]'
+    ),
+    "context": "{'group_by': []}",
+    "sort": '["name"]',
+    "is_default": True,
+}
+
 MARCARDORES = [
     {
         "name": "Quants",
+        "users": [USUARIO_SANDRA, USUARIO_JAVIER],
         "model": "stock.quant",
         "view_type": "list",
         "action": "stock.dashboard_open_quants",
@@ -86,6 +113,7 @@ MARCARDORES = [
     },
     {
         "name": "Movimientos pendientes",
+        "users": [USUARIO_SANDRA, USUARIO_JAVIER],
         "model": "stock.move.line",
         "view_type": "list",
         "action": "stock.stock_move_line_action",
@@ -117,12 +145,27 @@ MARCARDORES = [
             },
         ],
     },
+    {
+        "name": "Expediciones pendientes",
+        "users": [USUARIO_MONTSE, USUARIO_DIEGO],
+        "model": "stock.picking",
+        "view_type": "list",
+        "action": "stock.action_picking_tree_outgoing",
+        "menu": "stock.menu_stock_root",
+        "chips": [
+            {
+                "type": "favorite",
+                "filter": FILTRO_EXPEDICIONES,
+            },
+        ],
+    },
 ]
 
 # Vista de busqueda de cada modelo, por xmlid.
 VISTAS_BUSQUEDA = {
     "stock.quant": "stock.quant_search_view",
     "stock.move.line": "stock.stock_move_line_view_search",
+    "stock.picking": "stock.view_picking_internal_search",
 }
 
 
@@ -130,9 +173,13 @@ def log(message):
     print(message, flush=True)
 
 
+def empty_created():
+    return {"bookmarks": [], "filters": [], "chips": []}
+
+
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(
-        description="Crea los marcadores de sandra.garcia y javier.decastro."
+        description="Crea los marcadores de almacen (Quants, Movimientos y Expediciones pendientes)."
     )
     parser.add_argument(
         "--target",
@@ -143,7 +190,10 @@ def parse_args(argv=None):
         "--user",
         action="append",
         default=[],
-        help="Login al que crearlos; se puede repetir. Por defecto, los dos fijados.",
+        help=(
+            "Login al que limitar la pasada; se puede repetir. Sin esta opcion se "
+            "crean todos los marcadores para los usuarios fijados en el script."
+        ),
     )
     parser.add_argument("--write", action="store_true", help="Escribe los marcadores.")
     parser.add_argument(
@@ -161,6 +211,13 @@ def load_config(path):
 
 def m2o_id(value):
     return value[0] if isinstance(value, (list, tuple)) and value else False
+
+
+def chip_description(chip):
+    """Descripcion del chip: los favoritos la toman de su filtro."""
+    if chip["type"] == "favorite":
+        return chip["filter"]["name"]
+    return chip["description"]
 
 
 def find_user(client, login):
@@ -202,25 +259,316 @@ def build_domain(client, campo_padre, campo):
     return json.dumps({"domain": dominio}, ensure_ascii=False)
 
 
-def create_bookmarks(client, login, write):
-    user = find_user(client, login)
-    log("\n{} (id {})".format(login, user["id"]))
+def favorite_domain(user, marcador, favorito, action_id):
+    return [
+        ("name", "=", favorito["name"]),
+        ("model_id", "=", marcador["model"]),
+        ("user_id", "=", user["id"]),
+        ("action_id", "=", action_id),
+    ]
 
-    creados = []
-    existentes = client.search_read(
-        "res.bookmark", [("user_ids", "in", [user["id"]])], fields=["name", "action_id"]
+
+def find_favorite(client, user, marcador, favorito, action_id):
+    rows = client.search_read(
+        "ir.filters",
+        favorite_domain(user, marcador, favorito, action_id),
+        fields=["id", "domain", "context", "sort", "is_default"],
+        limit=1,
     )
-    ya_estan = {(row["name"], m2o_id(row["action_id"])) for row in existentes}
+    return rows[0] if rows else False
 
-    for marcador in MARCARDORES:
+
+def disable_other_defaults(client, vals, exclude_id=False):
+    """Deja un solo filtro por defecto por usuario, modelo y accion.
+
+    Es lo que hace `ir.filters.create_or_replace` al marcar "filtro por
+    defecto" en la interfaz: el nuevo apaga los anteriores del mismo usuario.
+    """
+    if not vals.get("is_default"):
+        return
+    domain = [
+        ("model_id", "=", vals["model_id"]),
+        ("user_id", "=", vals["user_id"]),
+        ("action_id", "=", vals["action_id"]),
+        ("is_default", "=", True),
+    ]
+    if exclude_id:
+        domain.append(("id", "!=", exclude_id))
+    otros = client.search("ir.filters", domain)
+    if otros:
+        client.write("ir.filters", otros, {"is_default": False})
+        log("  APAGADO  filtro por defecto anterior en ir.filters {}".format(otros))
+
+
+def ensure_favorite(client, user, marcador, favorito, action_id, write, created):
+    """Crea o corrige el filtro por defecto (ir.filters) del usuario."""
+    vals = {
+        "name": favorito["name"],
+        "model_id": marcador["model"],
+        "user_id": user["id"],
+        "action_id": action_id,
+        "domain": favorito["domain"],
+        "context": favorito["context"],
+        "sort": favorito["sort"],
+        "is_default": bool(favorito.get("is_default")),
+    }
+    actual = find_favorite(client, user, marcador, favorito, action_id)
+    if actual:
+        iguales = all(
+            actual[campo] == vals[campo]
+            for campo in ("domain", "context", "sort", "is_default")
+        )
+        if iguales:
+            log(
+                "  YA ESTA  filtro por defecto {!r} (id {})".format(
+                    vals["name"], actual["id"]
+                )
+            )
+            return actual["id"]
+        log(
+            "  {:<9} filtro por defecto {!r} (id {})".format(
+                "ACTUALIZAR" if write else "ACTUALIZARIA", vals["name"], actual["id"]
+            )
+        )
+        if not write:
+            return actual["id"]
+        disable_other_defaults(client, vals, exclude_id=actual["id"])
+        client.write(
+            "ir.filters",
+            [actual["id"]],
+            {campo: vals[campo] for campo in ("domain", "context", "sort", "is_default")},
+        )
+        created["filters"].append(actual["id"])
+        return actual["id"]
+
+    log(
+        "  {:<9} filtro por defecto {!r} (modelo {}, accion {})".format(
+            "ESCRIBIR" if write else "ESCRIBIRIA",
+            vals["name"],
+            vals["model_id"],
+            action_id,
+        )
+    )
+    if not write:
+        return False
+    disable_other_defaults(client, vals)
+    filter_id = client.execute("ir.filters", "create", vals)
+    created["filters"].append(filter_id)
+    return filter_id
+
+
+def chip_values(client, user, marcador, chip, model_id, search_view_id, favorite_id=False):
+    """Valores con los que el modulo guarda un chip de `search.history`."""
+    if chip["type"] == "favorite":
+        favorito = chip["filter"]
+        return {
+            "model": marcador["model"],
+            "model_id": model_id,
+            "search_view_id": search_view_id,
+            "type": "favorite",
+            "name": False,
+            "favorite_id": favorite_id,
+            "description": favorito["name"],
+            "custom": False,
+            "value": "{}",
+            # El modulo guarda json.dumps(None), o sea la cadena "null".
+            "options_params": "null",
+            "use_in_bookmark": True,
+            "active": True,
+            "user_ids": [(6, 0, [user["id"]])],
+        }
+    return {
+        "model": marcador["model"],
+        "model_id": model_id,
+        "search_view_id": search_view_id,
+        "type": chip["type"],
+        "name": chip["name"] or False,
+        "description": chip["description"],
+        "custom": chip["custom"],
+        "value": (
+            build_domain(client, chip["campo_padre"], chip["campo"])
+            if chip.get("campo")
+            else "{}"
+        ),
+        "options_params": "null",
+        "use_in_bookmark": True,
+        "active": True,
+        "user_ids": [(6, 0, [user["id"]])],
+    }
+
+
+def find_chip(client, user, marcador, chip, search_view_id, values, favorite_id=False):
+    domain = [
+        ("model", "=", marcador["model"]),
+        ("search_view_id", "=", search_view_id),
+        ("type", "=", chip["type"]),
+        ("value", "=", values["value"]),
+        # El chip es de cada usuario: el mismo filtro puede tener uno por
+        # persona (cada uno con su `user_ids`), y no se comparten.
+        ("user_ids", "in", [user["id"]]),
+    ]
+    if chip["type"] == "favorite":
+        domain.append(("favorite_id", "=", favorite_id))
+    else:
+        domain.append(("name", "=", chip.get("name") or False))
+    rows = client.search_read(
+        "search.history",
+        domain,
+        fields=["id", "user_ids", "use_in_bookmark", "active"],
+        limit=1,
+    )
+    return rows[0] if rows else False
+
+
+def ensure_chip_user(client, chip_row, user, write):
+    valores = {}
+    if user["id"] not in chip_row["user_ids"]:
+        valores["user_ids"] = [(4, user["id"])]
+    if not chip_row["use_in_bookmark"]:
+        valores["use_in_bookmark"] = True
+    if not chip_row["active"]:
+        valores["active"] = True
+    if not valores:
+        return
+    log(
+        "  {:<9} chip id {} al usuario {}".format(
+            "COMPLETAR" if write else "COMPLETARIA", chip_row["id"], user["login"]
+        )
+    )
+    if write:
+        client.write("search.history", [chip_row["id"]], valores)
+
+
+def ensure_existing_bookmark(
+    client, user, marcador, action_id, search_view_id, model_id, bookmark, write
+):
+    """Marcador ya creado: solo completa chips que falten por enlazar."""
+    for chip in marcador["chips"]:
+        favorite_id = False
+        if chip["type"] == "favorite":
+            actual = find_favorite(client, user, marcador, chip["filter"], action_id)
+            if not actual:
+                log(
+                    "  FALTA    filtro por defecto {!r}; el marcador existe, "
+                    "no se crea (revisar a mano)".format(chip["filter"]["name"])
+                )
+                continue
+            favorite_id = actual["id"]
+        values = chip_values(
+            client, user, marcador, chip, model_id, search_view_id, favorite_id
+        )
+        row = find_chip(client, user, marcador, chip, search_view_id, values, favorite_id)
+        if not row:
+            log(
+                "  FALTA    chip {!r}; el marcador existe, no se crea "
+                "(revisar a mano)".format(chip_description(chip))
+            )
+            continue
+        ensure_chip_user(client, row, user, write)
+        if row["id"] in bookmark["suggest_ids"]:
+            continue
+        log(
+            "  {:<9} enlazar chip id {} a {!r}".format(
+                "ENLAZAR" if write else "ENLAZARIA", row["id"], marcador["name"]
+            )
+        )
+        if write:
+            client.write(
+                "res.bookmark", [bookmark["id"]], {"suggest_ids": [(4, row["id"])]}
+            )
+            bookmark["suggest_ids"].append(row["id"])
+
+
+def create_new_bookmark(
+    client, user, marcador, action_id, search_view_id, model_id, write, created
+):
+    chip_ids = []
+    for chip in marcador["chips"]:
+        favorite_id = False
+        if chip["type"] == "favorite":
+            favorite_id = ensure_favorite(
+                client, user, marcador, chip["filter"], action_id, write, created
+            )
+            if write and not favorite_id:
+                raise RuntimeError(
+                    "No se pudo crear el filtro por defecto {!r}".format(
+                        chip["filter"]["name"]
+                    )
+                )
+        values = chip_values(
+            client, user, marcador, chip, model_id, search_view_id, favorite_id
+        )
+        row = (
+            find_chip(client, user, marcador, chip, search_view_id, values, favorite_id)
+            if not (chip["type"] == "favorite" and not favorite_id)
+            else False
+        )
+        if row:
+            ensure_chip_user(client, row, user, write)
+            chip_ids.append(row["id"])
+            continue
+        log(
+            "  {:<9} chip {!r} ({})".format(
+                "ESCRIBIR" if write else "ESCRIBIRIA",
+                chip_description(chip),
+                chip["type"],
+            )
+        )
+        if not write:
+            continue
+        chip_ids.append(client.execute("search.history", "create", values))
+        created["chips"].append(chip_ids[-1])
+
+    log(
+        "  {:<9} {!r} | {} | {} | {} chips".format(
+            "ESCRIBIR" if write else "ESCRIBIRIA",
+            marcador["name"],
+            marcador["model"],
+            marcador["action"],
+            len(marcador["chips"]),
+        )
+    )
+    if not write:
+        return
+    if len(chip_ids) != len(marcador["chips"]):
+        log("  OMITIDO {!r}: no se pudieron preparar todos los chips".format(marcador["name"]))
+        return
+    bookmark_id = client.execute(
+        "res.bookmark",
+        "create",
+        {
+            "name": marcador["name"],
+            "model": marcador["model"],
+            "view_type": marcador["view_type"],
+            "action_id": action_id,
+            "menu_id": resolve_xmlid(client, marcador["menu"]) or False,
+            "user_ids": [(6, 0, [user["id"]])],
+            "suggest_ids": [(6, 0, chip_ids)],
+        },
+    )
+    created["bookmarks"].append(bookmark_id)
+    log("  CREADO   {!r} (id {})".format(marcador["name"], bookmark_id))
+
+
+def create_bookmarks(client, login, write, created):
+    user = find_user(client, login)
+    marcadores = [m for m in MARCARDORES if login in m["users"]]
+    log("\n{} (id {})".format(login, user["id"]))
+    if not marcadores:
+        log("  nada definido para este usuario")
+
+    existentes = client.search_read(
+        "res.bookmark",
+        [("user_ids", "in", [user["id"]])],
+        fields=["id", "name", "action_id", "suggest_ids"],
+    )
+    ya_estan = {(row["name"], m2o_id(row["action_id"])): row for row in existentes}
+
+    for marcador in marcadores:
         action_id = resolve_xmlid(client, marcador["action"])
         if not action_id:
             log("  OMITIDO {!r}: no existe la accion {}".format(marcador["name"], marcador["action"]))
             continue
-        if (marcador["name"], action_id) in ya_estan:
-            log("  YA ESTA {!r}".format(marcador["name"]))
-            continue
-
         model = client.search_read("ir.model", [("model", "=", marcador["model"])], fields=["id"])
         if not model:
             log("  OMITIDO {!r}: no existe el modelo {}".format(marcador["name"], marcador["model"]))
@@ -234,70 +582,44 @@ def create_bookmarks(client, login, write):
             )
             continue
 
-        chips = []
-        for chip in marcador["chips"]:
-            values = {
-                "model": marcador["model"],
-                "model_id": model[0]["id"],
-                "search_view_id": search_view_id,
-                "type": chip["type"],
-                "name": chip["name"] or False,
-                "description": chip["description"],
-                "custom": chip["custom"],
-                "value": (
-                    build_domain(client, chip["campo_padre"], chip["campo"])
-                    if chip.get("campo")
-                    else "{}"
-                ),
-                # El modulo guarda json.dumps(None), o sea la cadena "null".
-                "options_params": "null",
-                "use_in_bookmark": True,
-                "active": True,
-                "user_ids": [(6, 0, [user["id"]])],
-            }
-            chips.append(values)
-
-        log(
-            "  {:<9} {!r} | {} | {} | {} chips".format(
-                "ESCRIBIR" if write else "ESCRIBIRIA",
-                marcador["name"],
-                marcador["model"],
-                marcador["action"],
-                len(chips),
+        bookmark = ya_estan.get((marcador["name"], action_id))
+        if bookmark:
+            log("  YA ESTA  {!r} (id {})".format(marcador["name"], bookmark["id"]))
+            ensure_existing_bookmark(
+                client, user, marcador, action_id, search_view_id, model[0]["id"], bookmark, write
             )
+            continue
+        create_new_bookmark(
+            client, user, marcador, action_id, search_view_id, model[0]["id"], write, created
         )
-        if write:
-            history_ids = [client.execute("search.history", "create", chip) for chip in chips]
-            values = {
-                "name": marcador["name"],
-                "model": marcador["model"],
-                "view_type": marcador["view_type"],
-                "action_id": action_id,
-                "menu_id": resolve_xmlid(client, marcador["menu"]) or False,
-                "user_ids": [(6, 0, [user["id"]])],
-                "suggest_ids": [(6, 0, history_ids)],
-            }
-            creados.append(client.execute("res.bookmark", "create", values))
-    return creados
+    return created
 
 
 def run(argv=None):
     args = parse_args(argv)
-    client = OdooXmlRpcClient(**load_config(args.target)["target"])
-    logins = args.user or USUARIOS
+    config = load_config(args.target)
+    client = OdooXmlRpcClient(**config["target"])
 
     log("Destino: {}".format(client.url))
     log("Modo:    {}".format("ESCRITURA" if args.write else "SIMULACION"))
 
+    logins = args.user or sorted({login for m in MARCARDORES for login in m["users"]})
     creados = {}
     for login in logins:
-        ids = create_bookmarks(client, login, args.write)
-        if ids:
-            creados[login] = ids
+        created = empty_created()
+        create_bookmarks(client, login, args.write, created)
+        if any(created.values()):
+            creados[login] = created
 
     log("\nResumen")
     log("  usuarios: {}".format(", ".join(logins)))
-    log("  marcadores creados: {}".format(sum(len(ids) for ids in creados.values())))
+    log(
+        "  creado: {} marcadores, {} filtros por defecto, {} chips".format(
+            sum(len(v["bookmarks"]) for v in creados.values()),
+            sum(len(v["filters"]) for v in creados.values()),
+            sum(len(v["chips"]) for v in creados.values()),
+        )
+    )
 
     if creados and args.write:
         path = args.revert_out or "bookmarks_revert.json"

@@ -19,8 +19,9 @@ Utilidades de consola para migrar datos de Pharmadus desde Odoo 8 hacia Odoo 18 
 - `scripts/migrate_lot_sequences.py`: asigna a los productos de Odoo 18 el secuenciador de lote que tienen en Odoo 8 (`product.template.sequence_id` → `lot_sequence_id`), creando en destino las secuencias que falten.
 - `scripts/fix_legacy_crons.py`: repara crones y workflows heredados de la migración (nombres de cron desincronizados, crones obsoletos de `queue_job`, filtros de `sale_automatic_workflow` y código de crones con API antigua).
 - `scripts/propagate_lot_expiry_dates.py`: lleva a los lotes la caducidad configurada en el producto (caducidad y consumo preferente), tratando aparte las fechas marcador de «no caduca».
-- `scripts/create_bookmarks.py`: crea los marcadores del módulo `bookmark` (los dos de
-  «Quants» y «Movimientos pendientes») para `sandra.garcia` y `javier.decastro`, con sus
+- `scripts/create_bookmarks.py`: crea los marcadores del módulo `bookmark` («Quants» y
+  «Movimientos pendientes» para `sandra.garcia` y `javier.decastro`; «Expediciones pendientes»,
+  con su filtro por defecto de Entregas, para `montse.garcia` y `diego.garcia`), con sus
   chips de búsqueda ya resueltas.
 - `scripts/mark_bank_account_required.py`: marca la opción «Cuenta bancaria requerida»
   (`account.payment.method.bank_account_required`) en todos los métodos de pago salientes de la base
@@ -928,15 +929,16 @@ solo los nuevos, creados con el asistente de lotes, los llevan.
 
 ## Marcadores de usuario
 
-`scripts/create_bookmarks.py` **crea** los marcadores del módulo `bookmark` para
-`sandra.garcia@pharmadus.com` y `javier.decastro@pharmadus.com`. No los migra de otra base: los dos
-marcadores están definidos en el propio script y se crean tal cual en la base indicada (por defecto
-producción), así que no depende de que devel los tenga ni de que sus ids coincidan.
+`scripts/create_bookmarks.py` **crea** los marcadores del módulo `bookmark` que usa almacén. No los
+migra de otra base: los marcadores están definidos en el propio script, con sus chips de búsqueda, y
+se crean tal cual en la base indicada (por defecto producción), así que no depende de que devel los
+tenga ni de que sus ids coincidan.
 
-| Marcador | Modelo | Acción | Chips |
-| --- | --- | --- | --- |
-| Quants | `stock.quant` | `stock.dashboard_open_quants` | filtro por ubicación + agrupado por ubicación |
-| Movimientos pendientes | `stock.move.line` | `stock.stock_move_line_action` (menú `stock.menu_stock_root`) | filtro «Pendiente» + agrupado por ubicación + filtro por ubicación de origen |
+| Marcador | Modelo | Acción | Chips | Usuarios |
+| --- | --- | --- | --- | --- |
+| Quants | `stock.quant` | `stock.dashboard_open_quants` | filtro por ubicación + agrupado por ubicación | `sandra.garcia`, `javier.decastro` |
+| Movimientos pendientes | `stock.move.line` | `stock.stock_move_line_action` (menú `stock.menu_stock_root`) | filtro «Pendiente» + agrupado por ubicación + filtro por ubicación de origen | `sandra.garcia`, `javier.decastro` |
+| Expediciones pendientes | `stock.picking` | `stock.action_picking_tree_outgoing` (menú `stock.menu_stock_root`, Operaciones de almacén > Entregas) | chip «favorito» que aplica el filtro por defecto `ir.filters` «Expediciones pendientes» | `montse.garcia`, `diego.garcia` |
 
 Detalles que resuelve el script:
 
@@ -947,18 +949,38 @@ Detalles que resuelve el script:
 - **Acción, menú y vista de búsqueda** por xmlid.
 - **Chips con el usuario destinatario**: `search.history` tiene su propia lista de usuarios y una
   regla de registro que solo los enseña a ellos; sin eso el marcador se abre sin filtros.
-- **Idempotente**: si el usuario ya tiene el marcador (mismo nombre y acción), lo salta.
+- **Filtro por defecto y chip «favorito»**: `ir.filters` es privado de cada usuario (`user_id`) y el
+  chip de tipo `favorite` de `search.history` apunta a ese registro por `favorite_id`, así que cada
+  usuario necesita **su** filtro y **su** chip. El script crea primero el filtro
+  (`is_default = True`, apagando el anterior del mismo usuario para ese modelo y acción, como hace
+  la interfaz al marcar «filtro por defecto») y después el chip. Es el mismo filtro que Odoo aplica
+  al abrir Operaciones de almacén > Entregas: el marcador y el filtro por defecto van juntos.
+- **Idempotente**: si el usuario ya tiene el marcador (mismo nombre y acción) lo salta y solo enlaza
+  chips que le falten; si el filtro por defecto ya existe y coincide (dominio, contexto, orden y
+  `is_default`) no lo toca.
 
 ```bash
 python3 migracion_pharmadus_8_18/scripts/create_bookmarks.py            # simulación
 python3 migracion_pharmadus_8_18/scripts/create_bookmarks.py --write    # creación
+python3 migracion_pharmadus_8_18/scripts/create_bookmarks.py \
+  --user diego.garcia@pharmadus.com --write                            # solo una persona
 ```
 
-Con `--user` (repetible) se crean para otras personas, y con `--target` en otra base.
+`--user` (repetible) limita la pasada a esos logins: solo se tocan los marcadores en los que están
+fijados. Sin él se hacen todos los marcadores para sus usuarios. `--target` apunta a otra base y
+`--revert-out` guarda los ids creados (marcadores, filtros por defecto y chips) para poder borrarlos.
 
 Ejecutado el 2026-10-30 sobre producción: 2 marcadores y 5 chips para `sandra.garcia` (usuario 16)
 y los mismos 2 + 5 para `javier.decastro` (usuario 263). La definición del script se comparó chip a
 chip contra los originales de devel, sin diferencias.
+
+Añadido el 2026-11-24: el marcador «Expediciones pendientes» de Operaciones de almacén > Entregas y
+su filtro por defecto. `montse.garcia` (usuario 99) ya los tenía creados a mano (marcador 6, filtro
+4798) y el script los reconoce sin tocarlos; para `diego.garcia` (usuario 194) creó el filtro 4799,
+el chip 14 y el marcador 7, con la misma definición que los de Montse (dominio
+`picking_type_code = outgoing` y `state not in done, cancel`, `context {'group_by': []}`,
+`sort ["name"]`, `is_default = True`). La simulación posterior da «YA ESTA» para los cuatro
+usuarios. Reversión en `/home/odoo/revert/bookmarks_diego_20261124.json`.
 
 ## Cuenta bancaria requerida en los métodos de pago salientes
 
