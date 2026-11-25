@@ -7,7 +7,6 @@
         <t t-call="web.html_container">
 <style type="text/css">
             #container{
-                height: 260mm;
                 width:100%;
                 position:relative;
                 border-style: solid 1px;
@@ -18,7 +17,6 @@
                 border-bottom: solid 1px;
             }
             .eci_page{
-                height: 90%;
                 width: 100%;
             }
             .eci_logo{
@@ -131,9 +129,11 @@
                 <t t-set="palet_tables" t-value="data['palet_tables']"/>
                 <t t-set="total_tables" t-value="data['total_tables']"/>
                 <t t-foreach="palet_tables" t-as="palet">
-                    <div class="page">
-                        <!-- Por cada palé hay una tabla, las tablas extras salen al principio de la nueva página
-                         ya que ocultamos los div con la clase first-page -->
+                    <div class="eci_pallet"
+                         t-att-style="'' if palet_first and o_first else 'page-break-before: always;'">
+                        <!-- Un palé por hoja: cada palé empieza en una hoja
+                         nueva; el primero de cada albarán la comparte con la
+                         cabecera. -->
                         <div id="container">
                             <div class="eci_header" t-if="total_tables[palet]['first']">
                              <!--    <div class="eci_logo">

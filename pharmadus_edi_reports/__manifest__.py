@@ -3,7 +3,7 @@
 {
     "name": "Pharmadus EDI Reports",
     "summary": "Etiquetas Apli, etiquetas de 4 e informe ECI sin asperience_edi",
-    "version": "18.0.1.0.0",
+    "version": "18.0.1.1.0",
     "category": "Inventory/Inventory",
     "website": "https://github.com/Ipharmadus/odoo",
     "author": "Pharmadus Botanicals",

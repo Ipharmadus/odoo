@@ -16,8 +16,10 @@ Incluye:
     departamento, nº pedido y nº albarán).
   - **Etiquetas de 4**: A6 con etiquetas de bulto (GS1-128 del GTIN) y de
     palet (SSCC), replicando el informe del 8.
-  - **Informe ECI**: informe ECI clonado del 8 (A4): cabecera EDI,
-    tablas por palet/producto/lote, SSCC y totales.
+  - **Informe ECI**: informe ECI clonado del 8 (A4), con una hoja por palé.
+    La cabecera EDI (Aviso de Expedición de Mercancías) va en la hoja del
+    primer palé y, en cada hoja, la tabla del palé con tipo de embalaje,
+    SSCC, líneas y totales.
 
 Las etiquetas de 4 y el informe ECI necesitan SSCC y datos de palet/bulto:
 se generan en las validaciones nuevas. Los albaranes históricos ya validados

@@ -151,3 +151,62 @@ class TestEdiReports(TransactionCase):
         self.assertIn("Aviso de Expedición", html)
         self.assertIn("Palé ISO", html)
         self.assertIn("SSCC", html)
+
+    def test_eci_one_pallet_per_page(self):
+        picking = self.env["stock.picking"].create(
+            {
+                "picking_type_id": self.env.ref("stock.picking_type_out").id,
+                "location_id": self.env.ref(
+                    "stock.stock_location_stock"
+                ).id,
+                "location_dest_id": self.env.ref(
+                    "stock.stock_location_customers"
+                ).id,
+                "partner_id": self.partner.id,
+                "sale_id": self.sale.id,
+            }
+        )
+        move = self.env["stock.move"].create(
+            {
+                "name": self.product.name,
+                "product_id": self.product.id,
+                "product_uom_qty": 72,
+                "product_uom": self.product.uom_id.id,
+                "picking_id": picking.id,
+                "location_id": picking.location_id.id,
+                "location_dest_id": picking.location_dest_id.id,
+            }
+        )
+        for palet in (1, 2, 3):
+            self.env["stock.move.line"].create(
+                {
+                    "move_id": move.id,
+                    "picking_id": picking.id,
+                    "company_id": self.env.company.id,
+                    "product_id": self.product.id,
+                    "product_uom_id": self.product.uom_id.id,
+                    "quantity": 24,
+                    "location_id": picking.location_id.id,
+                    "location_dest_id": picking.location_dest_id.id,
+                    "pharmadus_palet": palet,
+                }
+            )
+        picking._pharmadus_create_sscc()
+        html, _report_type = self.env["ir.actions.report"]._render_qweb_html(
+            "pharmadus_edi_reports.corte_ingles_report",
+            picking.ids,
+        )
+        html = html.decode()
+        # Un palé por hoja: salto antes de cada palé salvo el primero.
+        self.assertEqual(html.count("page-break-before: always;"), 2)
+        self.assertEqual(html.count("Tipo embalaje:"), 3)
+        # La cabecera del aviso de expedición solo va en la primera hoja.
+        self.assertEqual(
+            html.count("Aviso de Expedición de Mercancías"), 1
+        )
+        for palet in (1, 2, 3):
+            sscc = picking.pharmadus_sscc_ids.filtered(
+                lambda item, number=palet: item.type == "1"
+                and item.palet == number
+            )
+            self.assertIn(sscc.name, html)
