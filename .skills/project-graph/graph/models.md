@@ -1,6 +1,6 @@
 # Models
 
-Generated: `2026-11-20T12:23:48+00:00`
+Generated: `2026-11-25T11:30:25+00:00`
 
 ## pharmadus_base
 
@@ -62,8 +62,8 @@ Generated: `2026-11-20T12:23:48+00:00`
 | ResCompany |  | res.company |  | pharmadus_stock_shipping/models/res_company.py:6 |
 | ResPartner |  | res.partner |  | pharmadus_stock_shipping/models/res_partner.py:6 |
 | SaleOrder |  | sale.order |  | pharmadus_stock_shipping/models/sale_order.py:6 |
-| StockMoveLine |  | stock.move.line |  | pharmadus_stock_shipping/models/stock_move_line.py:9 |
-| StockPicking |  | stock.picking | pharmadus.picking.bulto, pharmadus.sscc, res.country.state, res.currency | pharmadus_stock_shipping/models/stock_picking.py:11 |
+| StockMoveLine |  | stock.move.line |  | pharmadus_stock_shipping/models/stock_move_line.py:15 |
+| StockPicking |  | stock.picking | pharmadus.picking.bulto, pharmadus.sscc, res.country.state, res.currency | pharmadus_stock_shipping/models/stock_picking.py:27 |
 | StockQuant |  | stock.quant |  | pharmadus_stock_shipping/models/stock_quant.py:6 |
 | PharmadusExpeditionXlsx | report.pharmadus_stock_shipping.expedition_xlsx | report.report_xlsx.abstract |  | pharmadus_stock_shipping/report/report_expedition_xlsx.py:6 |
 | PharmadusPaletLabelsWizard | pharmadus.palet.labels.wizard |  | stock.picking | pharmadus_stock_shipping/wizard/pharmadus_palet_labels_wizard.py:6 |

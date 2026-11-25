@@ -1,6 +1,6 @@
 # Views, Menus, Actions And Data
 
-Generated: `2026-11-20T12:23:48+00:00`
+Generated: `2026-11-25T11:30:25+00:00`
 
 ## pharmadus_base
 

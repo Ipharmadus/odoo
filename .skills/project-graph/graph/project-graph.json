@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-20T12:23:48+00:00",
+  "generated_at": "2026-11-25T11:30:25+00:00",
   "repo_root": "/opt/pharmadus/odoo/custom/src/pharmadus",
   "addons": {
     "pharmadus_base": {
@@ -1549,7 +1549,7 @@
       "path": "pharmadus_edi_reports",
       "manifest": {
         "name": "Pharmadus EDI Reports",
-        "version": "18.0.1.0.0",
+        "version": "18.0.1.1.0",
         "depends": [
           "pharmadus_stock_shipping",
           "product_gtin_codes",
@@ -1714,7 +1714,7 @@
       "path": "pharmadus_stock_shipping",
       "manifest": {
         "name": "Pharmadus Stock Shipping",
-        "version": "18.0.1.0.0",
+        "version": "18.0.1.1.0",
         "depends": [
           "pharmadus_base",
           "product_gtin_codes",
@@ -1840,7 +1840,7 @@
         {
           "class": "StockMoveLine",
           "file": "pharmadus_stock_shipping/models/stock_move_line.py",
-          "line": 9,
+          "line": 15,
           "name": null,
           "inherit": "stock.move.line",
           "inherits": null,
@@ -1852,7 +1852,7 @@
         {
           "class": "StockPicking",
           "file": "pharmadus_stock_shipping/models/stock_picking.py",
-          "line": 11,
+          "line": 27,
           "name": null,
           "inherit": "stock.picking",
           "inherits": null,
