@@ -54,6 +54,15 @@ por línea y totales calculados. No crea líneas nuevas: para eso están
 **Bulto y palet se pueden corregir aunque el albarán esté transferido**
 (`done`); producto, lote y cantidad quedan bloqueados en ese estado.
 
+Al guardar cualquier cambio de bultos o palets de un albarán transferido (en
+la pestaña «Detalle», en las operaciones detalladas o en la pestaña
+«Expedición») se recalcula la expedición: los bultos declarados pasan a ser
+los calculados y los SSCC se regeneran si la configuración ya no coincide, de
+forma que las etiquetas de bulto y de palet salen con los códigos y las
+agrupaciones nuevas. Si la configuración no cambia, los SSCC existentes se
+conservan tal cual. Lo mismo ocurre al cambiar la cantidad de una línea con el
+albarán desbloqueado, porque de ella salen los completos y el resto.
+
 En la cabecera del albarán, el botón **Asignarme albarán** pone el campo
 **Responsable** (`user_id`) al usuario activo. Solo aparece en albaranes ya
 guardados.
@@ -72,7 +81,9 @@ generar el PDF igualmente o cancelar.
 Los SSCC se generan automáticamente al validar la salida
 (`_action_done`), recorriendo las líneas en el mismo orden que las
 operaciones del 8; el formato es el mismo: primer dígito del albarán +
-AECOC + 4 últimos dígitos + secuencia + checksum.
+AECOC + 4 últimos dígitos + secuencia + checksum. Si después se corrige la
+configuración de bultos y palets de un albarán ya transferido, los SSCC se
+regeneran al guardar.
 
 En la pestaña **Expedición**, la tabla de bultos y el botón «Configurar bultos»
 también funcionan con el albarán transferido (solo se bloquean si está

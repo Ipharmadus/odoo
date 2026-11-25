@@ -7,6 +7,22 @@ from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 from odoo.tools import float_compare
 
+# Campos del albarán que contienen la configuración de bultos y palets: las
+# líneas de detalle (bulto y palet de cada una), los bultos declarados y la
+# tabla de configuración de bultos.
+_PACK_LINE_FIELDS = frozenset(
+    {
+        "move_line_ids",
+        "move_line_ids_without_package",
+        "move_ids",
+        "move_ids_without_package",
+    }
+)
+_PACK_CONFIG_FIELDS = _PACK_LINE_FIELDS | {
+    "number_of_packages",
+    "pharmadus_bulto_ids",
+}
+
 
 class StockPicking(models.Model):
     _inherit = "stock.picking"
@@ -170,44 +186,44 @@ class StockPicking(models.Model):
             "%s%s%s%s" % (first_num, aecoc, tail, sequence)
         )
 
-    def _pharmadus_create_sscc(self):
-        """Genera los SSCC del albarán: palets, cajas completas y bultos."""
+    def _pharmadus_sscc_plan(self):
+        """SSCC que corresponden a la configuración actual del albarán.
+
+        Mismo orden que la generación del 8: primero un SSCC por palet,
+        después uno por caja completa de cada línea y por último uno por
+        bulto multiproducto. El nombre se calcula con el contador de
+        creación, así que la misma configuración produce los mismos códigos.
+        """
         self.ensure_one()
-        if self.pharmadus_sscc_ids:
-            return
         lines = self.move_line_ids.filtered(
             lambda line: line.state != "cancel"
         )
-        counter = 0
-        sscc_model = self.env["pharmadus.sscc"]
-        palet_sscc = {}
+        plan = []
         for palet in sorted(
             {line.pharmadus_palet for line in lines if line.pharmadus_palet}
         ):
-            palet_sscc[palet] = sscc_model.create(
+            plan.append(
                 {
-                    "name": self._pharmadus_next_sscc(counter),
                     "type": "1",
-                    "picking_id": self.id,
                     "palet": palet,
+                    "bulto": 0,
+                    "line_id": False,
+                    "line_ids": [],
+                    "parent": 0,
                 }
             )
-            counter += 1
         for line in lines.sorted(lambda line: (line.move_id.id, line.id)):
-            parent = palet_sscc.get(line.pharmadus_palet)
             for _index in range(line.pharmadus_complete):
-                sscc_model.create(
+                plan.append(
                     {
-                        "name": self._pharmadus_next_sscc(counter),
                         "type": "2",
-                        "picking_id": self.id,
-                        "parent_id": parent.id if parent else False,
                         "palet": line.pharmadus_palet,
                         "bulto": line.pharmadus_bulto,
                         "line_id": line.id,
+                        "line_ids": [],
+                        "parent": line.pharmadus_palet,
                     }
                 )
-                counter += 1
         for bulto in sorted(
             {line.pharmadus_bulto for line in lines if line.pharmadus_bulto}
         ):
@@ -222,19 +238,105 @@ class StockPicking(models.Model):
                 ),
                 0,
             )
-            parent = palet_sscc.get(palet)
-            sscc_model.create(
+            plan.append(
                 {
-                    "name": self._pharmadus_next_sscc(counter),
                     "type": "3",
-                    "picking_id": self.id,
-                    "parent_id": parent.id if parent else False,
                     "palet": palet,
                     "bulto": bulto,
-                    "line_ids": [(6, 0, bulto_lines.ids)],
+                    "line_id": False,
+                    "line_ids": sorted(bulto_lines.ids),
+                    "parent": palet,
                 }
             )
-            counter += 1
+        for counter, item in enumerate(plan):
+            item["name"] = self._pharmadus_next_sscc(counter)
+        return plan
+
+    def _pharmadus_sscc_matches(self, plan):
+        """Comprueba si los SSCC guardados corresponden al plan calculado."""
+        self.ensure_one()
+        ssccs = self.pharmadus_sscc_ids.sorted(lambda sscc: sscc.id)
+        if len(ssccs) != len(plan):
+            return False
+        for sscc, item in zip(ssccs, plan):
+            if (
+                sscc.name != item["name"]
+                or sscc.type != item["type"]
+                or sscc.palet != item["palet"]
+                or sscc.bulto != item["bulto"]
+                or (sscc.line_id.id or 0) != (item["line_id"] or 0)
+                or (sscc.parent_id.palet or 0) != item["parent"]
+                or sorted(sscc.line_ids.ids) != item["line_ids"]
+            ):
+                return False
+        return True
+
+    def _pharmadus_create_sscc(self):
+        """Genera los SSCC del albarán: palets, cajas completas y bultos.
+
+        Si los SSCC guardados ya no corresponden a la configuración de bultos
+        y palets (por ejemplo, tras corregirla en un albarán transferido), se
+        borran y se vuelven a generar.
+        """
+        self.ensure_one()
+        plan = self._pharmadus_sscc_plan()
+        if self._pharmadus_sscc_matches(plan):
+            return
+        self.pharmadus_sscc_ids.unlink()
+        sscc_model = self.env["pharmadus.sscc"]
+        palet_sscc = {}
+        for item in plan:
+            parent = palet_sscc.get(item["parent"])
+            sscc = sscc_model.create(
+                {
+                    "name": item["name"],
+                    "type": item["type"],
+                    "picking_id": self.id,
+                    "parent_id": parent.id if parent else False,
+                    "palet": item["palet"],
+                    "bulto": item["bulto"],
+                    "line_id": item["line_id"] or False,
+                    "line_ids": [(6, 0, item["line_ids"])],
+                }
+            )
+            if item["type"] == "1":
+                palet_sscc[item["palet"]] = sscc
+
+    def _pharmadus_refresh_expedition(self, sync_declared=False):
+        """Recalcula la expedición de los albaranes de salida transferidos.
+
+        Se invoca al guardar cambios en la configuración de bultos y palets,
+        tanto desde el albarán como desde las operaciones detalladas: ajusta
+        los bultos declarados a los calculados y regenera los SSCC cuando ya
+        no coinciden con la configuración.
+        """
+        pickings = self.filtered(
+            lambda picking: picking.picking_type_code == "outgoing"
+            and picking.state == "done"
+        )
+        if not pickings or self.env.context.get(
+            "pharmadus_skip_expedition_refresh"
+        ):
+            return
+        for picking in pickings.with_context(
+            pharmadus_skip_expedition_refresh=True
+        ):
+            if sync_declared:
+                total = picking._pharmadus_total_packages()
+                if total > 0 and picking.number_of_packages != total:
+                    picking.number_of_packages = total
+            picking._pharmadus_create_sscc()
+
+    def write(self, vals):
+        res = super().write(vals)
+        if self.env.context.get("pharmadus_skip_expedition_refresh"):
+            return res
+        if not _PACK_CONFIG_FIELDS.intersection(vals):
+            return res
+        self._pharmadus_refresh_expedition(
+            sync_declared=bool(_PACK_LINE_FIELDS.intersection(vals))
+        )
+        return res
 
     def _action_done(self):
         res = super()._action_done()

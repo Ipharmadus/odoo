@@ -5,6 +5,12 @@ from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 from odoo.tools import float_compare
 
+# Campos de la línea que determinan la expedición: el bulto y el palet y la
+# cantidad, de la que salen las cajas completas y el resto.
+_PACK_LINE_FIELDS = frozenset(
+    {"pharmadus_bulto", "pharmadus_palet", "quantity"}
+)
+
 
 class StockMoveLine(models.Model):
     _inherit = "stock.move.line"
@@ -35,6 +41,16 @@ class StockMoveLine(models.Model):
         compute="_compute_pharmadus_split_button",
         help="Campo técnico para el botón de dividir línea.",
     )
+
+    def write(self, vals):
+        res = super().write(vals)
+        if (
+            self.env.context.get("pharmadus_skip_expedition_refresh")
+            or not _PACK_LINE_FIELDS.intersection(vals)
+        ):
+            return res
+        self.picking_id._pharmadus_refresh_expedition(sync_declared=True)
+        return res
 
     @api.depends()
     def _compute_pharmadus_split_button(self):

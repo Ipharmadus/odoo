@@ -68,6 +68,65 @@ class TestStockShipping(TransactionCase):
             }
         )
 
+    def _create_done_picking(self, lines):
+        """Crea y valida un albarán de salida con las líneas indicadas.
+
+        ``lines`` es una lista de tuplas ``(cantidad, bulto, palet)``.
+        """
+        total_quantity = sum(line[0] for line in lines)
+        self.env["stock.quant"]._update_available_quantity(
+            self.product, self.stock_location, total_quantity
+        )
+        picking = self.env["stock.picking"].create(
+            {
+                "picking_type_id": self.picking_type_out.id,
+                "location_id": self.stock_location.id,
+                "location_dest_id": self.customer_location.id,
+                "partner_id": self.partner.id,
+            }
+        )
+        move = self.env["stock.move"].create(
+            {
+                "name": self.product.name,
+                "product_id": self.product.id,
+                "product_uom_qty": total_quantity,
+                "product_uom": self.product.uom_id.id,
+                "picking_id": picking.id,
+                "location_id": self.stock_location.id,
+                "location_dest_id": self.customer_location.id,
+            }
+        )
+        picking.action_confirm()
+        # La confirmación reserva una única línea completa: se sustituye por
+        # las líneas con la configuración que prueba cada test.
+        picking.move_line_ids.unlink()
+        for quantity, bulto, palet in lines:
+            self.env["stock.move.line"].create(
+                {
+                    "move_id": move.id,
+                    "picking_id": picking.id,
+                    "company_id": self.env.company.id,
+                    "product_id": self.product.id,
+                    "product_uom_id": self.product.uom_id.id,
+                    "quantity": quantity,
+                    "picked": True,
+                    "location_id": self.stock_location.id,
+                    "location_dest_id": self.customer_location.id,
+                    "pharmadus_bulto": bulto,
+                    "pharmadus_palet": palet,
+                }
+            )
+        picking.write(
+            {
+                "carrier_id": self.carrier.id,
+                "real_weight": 10,
+                "number_of_packages": picking._pharmadus_total_packages(),
+            }
+        )
+        picking.button_validate()
+        self.assertEqual(picking.state, "done")
+        return picking
+
     def test_sscc_numbering_matches_odoo8(self):
         self.picking.name = "CY01\\OUT\\101135"
         self.assertEqual(
@@ -409,9 +468,130 @@ class TestStockShipping(TransactionCase):
         self.assertEqual(palets.quantity, 50)
         self.assertEqual(completos[0].quantity, 12)
         self.assertEqual(bultos.quantity, 2)
-        # Repetir no duplica.
+        # Repetir no duplica ni regenera: los SSCC son los mismos.
+        ids = ssccs.ids
         self.picking._pharmadus_create_sscc()
-        self.assertEqual(len(self.picking.pharmadus_sscc_ids), 6)
+        self.assertEqual(self.picking.pharmadus_sscc_ids.ids, ids)
+
+    def test_sscc_regenerated_on_done_line_change(self):
+        """Corregir bultos y palets de un albarán transferido rehace los SSCC."""
+        picking = self._create_done_picking([(30, 1, 1), (20, 2, 1)])
+        self.assertEqual(len(picking.pharmadus_sscc_ids), 6)
+        self.assertEqual(picking.number_of_packages, 5)
+
+        # Cambiar el palet de una línea desde las operaciones detalladas.
+        picking.move_line_ids.filtered(
+            lambda line: line.quantity == 20
+        ).write({"pharmadus_palet": 2})
+
+        ssccs = picking.pharmadus_sscc_ids
+        self.assertEqual(picking.number_of_palets, 2)
+        self.assertEqual(picking.number_of_packages, 5)
+        self.assertEqual(
+            ssccs.filtered(lambda sscc: sscc.type == "1").mapped("palet"),
+            [1, 2],
+        )
+        self.assertEqual(
+            len(ssccs.filtered(lambda sscc: sscc.type == "2")), 3
+        )
+        bultos = ssccs.filtered(lambda sscc: sscc.type == "3")
+        self.assertEqual(bultos.mapped("bulto"), [1, 2])
+        self.assertEqual(bultos.mapped("palet"), [1, 2])
+        for sscc in ssccs:
+            self.assertEqual(len(sscc.name), 18)
+            self.assertTrue(sscc.name.isdigit())
+            if sscc.type in ("2", "3"):
+                self.assertEqual(sscc.parent_id.palet, sscc.palet)
+        self.assertEqual(len({sscc.name for sscc in ssccs}), len(ssccs))
+
+    def test_sscc_regenerated_on_done_quantity_change(self):
+        """Cambiar la cantidad de una línea transferida recalcula los SSCC."""
+        picking = self._create_done_picking([(50, 1, 1)])
+        self.assertEqual(len(picking.pharmadus_sscc_ids), 6)
+        picking.move_line_ids.write({"quantity": 26})
+        self.assertEqual(picking.complete, 2)
+        self.assertEqual(picking.number_of_packages, 3)
+        ssccs = picking.pharmadus_sscc_ids
+        self.assertEqual(len(ssccs), 4)
+        self.assertEqual(
+            len(ssccs.filtered(lambda sscc: sscc.type == "2")), 2
+        )
+
+    def test_sscc_regenerated_from_detalle(self):
+        """La pestaña Detalle guarda comandos one2many sobre el albarán."""
+        picking = self._create_done_picking([(50, 1, 1)])
+        line = picking.move_line_ids
+        picking.write(
+            {
+                "move_line_ids_without_package": [
+                    (
+                        1,
+                        line.id,
+                        {"pharmadus_bulto": 4, "pharmadus_palet": 3},
+                    )
+                ]
+            }
+        )
+        ssccs = picking.pharmadus_sscc_ids
+        self.assertEqual(ssccs.filtered(lambda s: s.type == "1").palet, 3)
+        self.assertEqual(ssccs.filtered(lambda s: s.type == "3").bulto, 4)
+        self.assertEqual(
+            ssccs.filtered(lambda s: s.type == "2").mapped("bulto"),
+            [4, 4, 4, 4],
+        )
+        self.assertEqual(picking.number_of_palets, 1)
+
+    def test_declared_packages_recalculated_after_done(self):
+        picking = self._create_done_picking([(30, 1, 1), (20, 2, 1)])
+        self.assertEqual(picking.number_of_packages, 5)
+        # Los dos bultos pasan a ser uno: un bulto menos que declarar.
+        picking.move_line_ids.filtered(
+            lambda line: line.quantity == 20
+        ).write({"pharmadus_bulto": 1})
+        self.assertEqual(picking._pharmadus_total_packages(), 4)
+        self.assertEqual(picking.number_of_packages, 4)
+        bultos = picking.pharmadus_sscc_ids.filtered(
+            lambda sscc: sscc.type == "3"
+        )
+        self.assertEqual(len(bultos), 1)
+        self.assertEqual(bultos.bulto, 1)
+        self.assertEqual(len(bultos.line_ids), 2)
+
+    def test_sscc_not_rebuilt_without_pack_changes(self):
+        picking = self._create_done_picking([(50, 1, 1)])
+        sscc_ids = picking.pharmadus_sscc_ids.ids
+        # Un cambio ajeno a bultos y palets no toca los SSCC.
+        picking.write({"real_weight": 15})
+        self.assertEqual(picking.pharmadus_sscc_ids.ids, sscc_ids)
+        # Guardar la misma configuración tampoco los regenera.
+        picking.write({"number_of_packages": 5})
+        picking.write({"pharmadus_bulto_ids": [(0, 0, {"number": 1})]})
+        self.assertEqual(picking.pharmadus_sscc_ids.ids, sscc_ids)
+
+    def test_sscc_not_created_before_done(self):
+        self.line.write({"pharmadus_bulto": 5, "pharmadus_palet": 5})
+        self.assertFalse(self.picking.pharmadus_sscc_ids)
+
+    def test_labels_after_pack_change(self):
+        picking = self._create_done_picking([(30, 1, 1), (20, 2, 1)])
+        picking.move_line_ids.filtered(
+            lambda line: line.quantity == 20
+        ).write({"pharmadus_palet": 2})
+        report_model = self.env["ir.actions.report"]
+        html, _report_type = report_model._render_qweb_html(
+            "pharmadus_stock_shipping.report_palet_labels",
+            picking.ids,
+        )
+        html = html.decode()
+        self.assertIn("Palet 1 de 2", html)
+        self.assertIn("Palet 2 de 2", html)
+        html, _report_type = report_model._render_qweb_html(
+            "pharmadus_stock_shipping.report_bulto_labels",
+            picking.ids,
+        )
+        html = html.decode()
+        self.assertIn("Bulto 1 de 5", html)
+        self.assertIn("Bulto 5 de 5", html)
 
     def test_reports_render(self):
         self.picking._pharmadus_create_sscc()
