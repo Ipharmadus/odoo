@@ -17,12 +17,14 @@ the repository files over this document if they disagree.
 
 ```text
 /opt/pharmadus/                            Docker Compose/Doodba project root
+/opt/pharmadus-local/                      Override local fuera de git (puertos LAN/NPM)
 /opt/pharmadus/odoo/custom/src/pharmadus/  Pharmadus repo (origin Ipharmadus/odoo, branch 18.0)
 /opt/pharmadus/odoo/custom/src/private/    Extra local addons (bookmark, sale_custom, sale_messages)
 /opt/pharmadus/odoo/custom/src/odoo/       OCB 18.0 core source (do not edit)
 ```
 
-Run Docker Compose commands from `/opt/pharmadus` and code/git commands from
+Run Docker Compose commands with `pharmadus-devel` (véase «Override local fuera
+de git») and code/git commands from
 `/opt/pharmadus/odoo/custom/src/pharmadus` unless a task requires another path.
 
 ## Key Files
@@ -73,6 +75,7 @@ Use the ports declared in `devel.yaml`:
 
 ```text
 Odoo web via whitelist proxy: http://127.0.0.1:18069
+Odoo web desde NPM (LAN): http://192.168.192.103:18069 (solo con el override)
 Odoo longpolling/websocket proxy: 127.0.0.1:18072
 Whitelist proxy extra port: 127.0.0.1:18899
 Pgweb: http://127.0.0.1:18081
@@ -81,18 +84,74 @@ WDB: http://127.0.0.1:18984
 ```
 
 Do not assume Odoo is available at `localhost:8069`; in this devel setup the
-public access path is the proxy on `18069`.
+public access path is the proxy on `18069` (y `https://odoo.pharmadus.com` a
+través de NPM, con el override local).
 
 Do not assume containers are running. Check first:
 
 ```bash
-docker compose -f devel.yaml ps
+pharmadus-devel ps
 ```
 
 Expected Compose service names include `odoo`, `db`, `odoo_proxy`, `pgweb`,
 `smtp`, `wdb`, and several whitelist proxy services. Container names are derived
-by Docker Compose and should be verified with `docker compose -f devel.yaml ps`
-instead of hardcoding them.
+by Docker Compose and should be verified with `pharmadus-devel ps` instead of
+hardcoding them.
+
+## Override local fuera de git (acceso LAN / NPM)
+
+`/opt/pharmadus` es un repositorio que no controlamos: **no editar sus ficheros
+trackeados** (`devel.yaml`, etc.). La publicación en la IP LAN para Nginx Proxy
+Manager vive en un override local, fuera de git:
+
+```text
+/opt/pharmadus-local/devel.lan.yaml   override local (no mover al repo)
+/usr/local/bin/pharmadus-devel        envoltorio que siempre aplica el override
+```
+
+`devel.yaml` solo publica 18069/18072 en `127.0.0.1`. NPM
+(`192.168.192.102`) sirve `https://odoo.pharmadus.com` contra
+`192.168.192.103:18069`, y el firewall del servidor solo deja pasar esos
+puertos desde `192.168.192.102`. Sin el override, NPM recibe
+`connection refused` y la web devuelve **502**.
+
+**Regla:** cualquier comando de Compose que pueda recrear contenedores (`up`,
+`down`, `run`, `restart`, `--force-recreate`, ...) debe ejecutarse con el
+envoltorio o añadiendo el override:
+
+```bash
+pharmadus-devel up -d
+pharmadus-devel up -d --no-deps --force-recreate odoo_proxy
+pharmadus-devel run --rm odoo odoo -d devel -u pharmadus_base --stop-after-init
+
+# equivalente sin envoltorio:
+docker compose --project-directory /opt/pharmadus \
+    -f /opt/pharmadus/devel.yaml \
+    -f /opt/pharmadus-local/devel.lan.yaml up -d
+```
+
+`exec`, `logs`, `ps` o `exec -T db psql` no recrean contenedores, pero usar el
+envoltorio en todo es lo más seguro.
+
+Comprobar que el override está aplicado:
+
+```bash
+pharmadus-devel ps --format '{{.Service}} {{.Ports}}' | grep odoo_proxy
+# debe incluir 192.168.192.103:18069->8069/tcp
+sudo ss -ltnp | grep 18069             # 192.168.192.103:18069 y 127.0.0.1:18069
+curl -s -o /dev/null -w '%{http_code}\n' http://192.168.192.103:18069/web/health
+```
+
+No usar `docker compose port odoo_proxy 8069` como comprobación: solo muestra
+una de las publicaciones (la de `127.0.0.1`).
+
+Si `odoo.pharmadus.com` da 502 y el proxy solo escucha en `127.0.0.1:18069`,
+recrear el proxy con el override y volver a comprobar:
+
+```bash
+pharmadus-devel up -d --no-deps --force-recreate odoo_proxy
+curl -s -o /dev/null -w '%{http_code}\n' https://odoo.pharmadus.com/web/health
+```
 
 ## Development Runtime
 
@@ -124,21 +183,31 @@ development command in `devel.yaml` overrides runtime workers to `0`.
 
 ## Common Commands
 
-Always set the working directory to `/opt/pharmadus` for these commands.
+Usar siempre el envoltorio `pharmadus-devel` (equivale a `docker compose` con
+`--project-directory /opt/pharmadus` y el override local; funciona desde
+cualquier directorio):
 
 ```bash
-docker compose -f devel.yaml up -d --build
-docker compose -f devel.yaml down
-docker compose -f devel.yaml ps
-docker compose -f devel.yaml logs -f odoo
-docker compose -f devel.yaml logs --tail=100 odoo
-docker compose -f devel.yaml exec db psql -U odoo -d devel
+pharmadus-devel up -d --build
+pharmadus-devel down
+pharmadus-devel ps
+pharmadus-devel logs -f odoo
+pharmadus-devel logs --tail=100 odoo
+pharmadus-devel exec db psql -U odoo -d devel
+```
+
+Si se llama a Compose directamente, añadir el override:
+
+```bash
+docker compose --project-directory /opt/pharmadus \
+    -f /opt/pharmadus/devel.yaml \
+    -f /opt/pharmadus-local/devel.lan.yaml ps
 ```
 
 For non-interactive SQL:
 
 ```bash
-docker compose -f devel.yaml exec -T db psql -U odoo -d devel -c "SELECT current_database();"
+pharmadus-devel exec -T db psql -U odoo -d devel -c "SELECT current_database();"
 ```
 
 Use `exec -T` for scripted or non-interactive commands that pass SQL with `-c`.
@@ -204,28 +273,28 @@ Recommended workflow for this development stack: stop the running Odoo process,
 run the update in a one-off container, then start Odoo again. This avoids two
 Odoo processes touching the same database registry at the same time.
 
-From `/opt/pharmadus`:
+From any directory (el envoltorio fija el proyecto y el override):
 
 ```bash
-docker compose -f devel.yaml stop odoo odoo_proxy
-docker compose -f devel.yaml run --rm odoo odoo -d devel -u pharmadus_base --stop-after-init
-docker compose -f devel.yaml start odoo odoo_proxy
-docker compose -f devel.yaml logs --tail=150 odoo
+pharmadus-devel stop odoo odoo_proxy
+pharmadus-devel run --rm odoo odoo -d devel -u pharmadus_base --stop-after-init
+pharmadus-devel start odoo odoo_proxy
+pharmadus-devel logs --tail=150 odoo
 ```
 
 For multiple modules:
 
 ```bash
-docker compose -f devel.yaml stop odoo odoo_proxy
-docker compose -f devel.yaml run --rm odoo odoo -d devel -u pharmadus_base,stock_lot_state,pharmadus_stock_supplier_lot,pharmadus_custom --stop-after-init
-docker compose -f devel.yaml start odoo odoo_proxy
-docker compose -f devel.yaml logs --tail=150 odoo
+pharmadus-devel stop odoo odoo_proxy
+pharmadus-devel run --rm odoo odoo -d devel -u pharmadus_base,stock_lot_state,pharmadus_stock_supplier_lot,pharmadus_custom --stop-after-init
+pharmadus-devel start odoo odoo_proxy
+pharmadus-devel logs --tail=150 odoo
 ```
 
 Faster but less clean alternative when Odoo is already running:
 
 ```bash
-docker compose -f devel.yaml exec odoo odoo -d devel -u pharmadus_base --stop-after-init
+pharmadus-devel exec odoo odoo -d devel -u pharmadus_base --stop-after-init
 ```
 
 Avoid the alternative unless explicitly accepted, because it can coexist with
@@ -250,6 +319,8 @@ Use `setup-devel.yaml` only for Doodba aggregation:
 ```bash
 docker compose -f setup-devel.yaml run --rm odoo
 ```
+
+Este comando no lleva el override (no toca `odoo_proxy`).
 
 The file comments mention exporting UID/GID/UMASK variables before aggregation.
 
@@ -294,9 +365,9 @@ scripts. Always perform backups and dry runs where the script supports them.
 After code changes, use checks appropriate to the change:
 
 ```bash
-docker compose -f devel.yaml ps
-docker compose -f devel.yaml logs --tail=100 odoo
-docker compose -f devel.yaml exec -T db psql -U odoo -d devel -c "SELECT name, state FROM ir_module_module WHERE name IN ('pharmadus_base', 'stock_lot_state', 'pharmadus_stock_supplier_lot', 'pharmadus_custom');"
+pharmadus-devel ps
+pharmadus-devel logs --tail=100 odoo
+pharmadus-devel exec -T db psql -U odoo -d devel -c "SELECT name, state FROM ir_module_module WHERE name IN ('pharmadus_base', 'stock_lot_state', 'pharmadus_stock_supplier_lot', 'pharmadus_custom');"
 ```
 
 For Odoo tests, prefer module-scoped test execution and avoid running the full
@@ -339,5 +410,9 @@ suite unless explicitly needed.
   besides `odoo_xmlrpc.py`.
 - `conf.d/80-workers.conf` sets `workers = 3` (older notes said 8); the devel
   command still overrides it with `--workers=0`.
+- `/opt/pharmadus` no es nuestro: no editar sus ficheros trackeados. El puerto
+  LAN para NPM vive en `/opt/pharmadus-local/devel.lan.yaml` (override fuera de
+  git) y se aplica con `pharmadus-devel`. Recrear `odoo_proxy` sin el override
+  deja `odoo.pharmadus.com` en **502** (NPM recibe connection refused).
 
-Last reviewed against local files: 2026-09-11.
+Last reviewed against local files: 2026-11-25.
