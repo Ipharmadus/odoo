@@ -18,7 +18,7 @@ ids coincidan.
     stock.action_picking_tree_outgoing (Operaciones de almacen > Entregas), con
     un unico chip de tipo "favorite" que aplica el filtro por defecto del
     usuario (ir.filters) "Expediciones pendientes": salidas que no estan hechas
-    ni canceladas. Para montse.garcia y diego.garcia.
+    ni canceladas. Para montse.garcia, diego.garcia y soraya.moreno.
 
 Las ubicaciones se buscan por nombre completo en la base de destino, porque sus
 ids no tienen por que coincidir entre bases (en produccion CY01/Rechazado
@@ -56,6 +56,7 @@ USUARIO_SANDRA = "sandra.garcia@pharmadus.com"
 USUARIO_JAVIER = "javier.decastro@pharmadus.com"
 USUARIO_MONTSE = "montse.garcia@pharmadus.com"
 USUARIO_DIEGO = "diego.garcia@pharmadus.com"
+USUARIO_SORAYA = "soraya.moreno@pharmadus.com"
 
 UBICACION_CALIDAD = "CY01/Control de calidad"
 UBICACION_DEVOLUCIONES = "CY01/Devoluciones de Material"
@@ -147,7 +148,7 @@ MARCARDORES = [
     },
     {
         "name": "Expediciones pendientes",
-        "users": [USUARIO_MONTSE, USUARIO_DIEGO],
+        "users": [USUARIO_MONTSE, USUARIO_DIEGO, USUARIO_SORAYA],
         "model": "stock.picking",
         "view_type": "list",
         "action": "stock.action_picking_tree_outgoing",

@@ -21,8 +21,8 @@ Utilidades de consola para migrar datos de Pharmadus desde Odoo 8 hacia Odoo 18 
 - `scripts/propagate_lot_expiry_dates.py`: lleva a los lotes la caducidad configurada en el producto (caducidad y consumo preferente), tratando aparte las fechas marcador de «no caduca».
 - `scripts/create_bookmarks.py`: crea los marcadores del módulo `bookmark` («Quants» y
   «Movimientos pendientes» para `sandra.garcia` y `javier.decastro`; «Expediciones pendientes»,
-  con su filtro por defecto de Entregas, para `montse.garcia` y `diego.garcia`), con sus
-  chips de búsqueda ya resueltas.
+  con su filtro por defecto de Entregas, para `montse.garcia`, `diego.garcia` y
+  `soraya.moreno`), con sus chips de búsqueda ya resueltas.
 - `scripts/mark_bank_account_required.py`: marca la opción «Cuenta bancaria requerida»
   (`account.payment.method.bank_account_required`) en todos los métodos de pago salientes de la base
   de destino, archivados incluidos. No migra nada del origen: es un ajuste de configuración.
@@ -938,7 +938,7 @@ tenga ni de que sus ids coincidan.
 | --- | --- | --- | --- | --- |
 | Quants | `stock.quant` | `stock.dashboard_open_quants` | filtro por ubicación + agrupado por ubicación | `sandra.garcia`, `javier.decastro` |
 | Movimientos pendientes | `stock.move.line` | `stock.stock_move_line_action` (menú `stock.menu_stock_root`) | filtro «Pendiente» + agrupado por ubicación + filtro por ubicación de origen | `sandra.garcia`, `javier.decastro` |
-| Expediciones pendientes | `stock.picking` | `stock.action_picking_tree_outgoing` (menú `stock.menu_stock_root`, Operaciones de almacén > Entregas) | chip «favorito» que aplica el filtro por defecto `ir.filters` «Expediciones pendientes» | `montse.garcia`, `diego.garcia` |
+| Expediciones pendientes | `stock.picking` | `stock.action_picking_tree_outgoing` (menú `stock.menu_stock_root`, Operaciones de almacén > Entregas) | chip «favorito» que aplica el filtro por defecto `ir.filters` «Expediciones pendientes» | `montse.garcia`, `diego.garcia`, `soraya.moreno` |
 
 Detalles que resuelve el script:
 
@@ -981,6 +981,11 @@ el chip 14 y el marcador 7, con la misma definición que los de Montse (dominio
 `picking_type_code = outgoing` y `state not in done, cancel`, `context {'group_by': []}`,
 `sort ["name"]`, `is_default = True`). La simulación posterior da «YA ESTA» para los cuatro
 usuarios. Reversión en `/home/odoo/revert/bookmarks_diego_20261124.json`.
+
+El 2026-11-25 se añadió `soraya.moreno` (usuario 272), que no tenía nada: el script creó el filtro
+4800, el chip 15 y el marcador 8, con los mismos campos que los de Montse y Diego. La simulación
+posterior da «YA ESTA» para los cinco usuarios (sandra, javier, montse, diego y soraya). Reversión
+en `/home/odoo/revert/bookmarks_soraya_20261125.json`.
 
 ## Cuenta bancaria requerida en los métodos de pago salientes
 
