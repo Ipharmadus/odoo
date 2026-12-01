@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-25T11:30:25+00:00",
+  "generated_at": "2026-12-01T12:05:02+00:00",
   "repo_root": "/opt/pharmadus/odoo/custom/src/pharmadus",
   "addons": {
     "pharmadus_base": {
@@ -1714,7 +1714,7 @@
       "path": "pharmadus_stock_shipping",
       "manifest": {
         "name": "Pharmadus Stock Shipping",
-        "version": "18.0.1.1.0",
+        "version": "18.0.1.2.0",
         "depends": [
           "pharmadus_base",
           "product_gtin_codes",
