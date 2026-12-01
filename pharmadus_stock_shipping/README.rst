@@ -96,6 +96,8 @@ Regla de bultos y palets
   al validar; no necesitan `pharmadus_bulto`.
 - Las líneas con **resto** (unidades sueltas) deben llevar un
   `pharmadus_bulto`; no se permite validar una línea con resto sin bulto.
+- Al revés, una línea **sin resto** (solo cajas completas) no debe llevar
+  bulto: las cajas completas se identifican con su SSCC.
 - Los **palets son opcionales**: no hay regla «todas o ninguna»;
   `number_of_palets` se calcula de los palets distintos.
 - `number_of_packages` = bultos distintos + completos, y debe ser mayor que 0.
@@ -109,7 +111,8 @@ Informes y etiquetas
   de bulto y pegatina, SSCC, código de barras Code128, logo, dirección
   completa del cliente, totales (bultos, peso, fecha y transportista) y
   tabla ARTÍCULO/CANTIDAD.
-- **Etiquetas de palet** (100×150 mm), con SSCC y código de barras Code128.
+- **Etiquetas de palet** (100×150 mm), una por hoja, con SSCC y código de
+  barras Code128.
 - En «Tomar de» el **lote se muestra antes que la ubicación** (también en el
   desplegable de cuants), para que el lote se lea aunque la columna se corte.
 - **SSCC**: se generan al validar la salida (1 por palet, 1 por caja completa y

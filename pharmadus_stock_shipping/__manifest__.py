@@ -3,7 +3,7 @@
 {
     "name": "Pharmadus Stock Shipping",
     "summary": "Expedición de albaranes: bultos, palets, completos y cajas",
-    "version": "18.0.1.1.0",
+    "version": "18.0.1.2.0",
     "category": "Inventory/Inventory",
     "website": "https://github.com/Ipharmadus/odoo",
     "author": "Pharmadus Botanicals",

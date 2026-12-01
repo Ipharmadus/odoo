@@ -647,12 +647,32 @@ class StockPicking(models.Model):
             "pharmadus_stock_shipping.action_report_expedition_xlsx"
         ).report_action(self)
 
-    def _pharmadus_check_bulto(self):
-        """Las unidades sueltas (resto) deben ir en un bulto identificado.
+    def _pharmadus_line_has_rest(self, line):
+        """Indica si a la línea le quedan unidades sueltas (resto)."""
+        return (
+            float_compare(
+                line.pharmadus_rest or 0.0,
+                0.0,
+                precision_rounding=line.product_uom_id.rounding or 0.01,
+            )
+            > 0
+        )
 
-        Las cajas completas son bultos por sí mismas y no necesitan
-        ``pharmadus_bulto``: se identifican con su SSCC al validar. Los palets
-        son opcionales y no se validan.
+    def _pharmadus_lines_detail(self, lines):
+        details = ", ".join(
+            self._pharmadus_line_label(line) for line in lines[:5]
+        )
+        if len(lines) > 5:
+            details += ", …"
+        return details
+
+    def _pharmadus_check_bulto(self):
+        """Cada línea lleva bulto solo si tiene unidades sueltas.
+
+        Las unidades sueltas (resto) deben ir en un bulto identificado. Las
+        cajas completas se identifican con su SSCC al validar, así que una
+        línea sin resto no debe llevar bulto. Los palets son opcionales y no
+        se validan.
         """
         lines = self.move_line_ids.filtered(
             lambda line: line.state != "cancel"
@@ -664,25 +684,34 @@ class StockPicking(models.Model):
             > 0
         )
         missing = lines.filtered(
-            lambda line: line.pharmadus_rest > 0
+            lambda line: self._pharmadus_line_has_rest(line)
             and not line.pharmadus_bulto
         )
-        if not missing:
-            return
-        details = ", ".join(
-            self._pharmadus_line_label(line) for line in missing[:5]
-        )
-        if len(missing) > 5:
-            details += ", …"
-        raise UserError(
-            _(
-                "En el albarán %(picking)s hay líneas con resto (unidades "
-                "sueltas) sin bulto. Asigna un bulto a esas unidades: "
-                "%(lines)s",
-                picking=self.name,
-                lines=details,
+        if missing:
+            raise UserError(
+                _(
+                    "En el albarán %(picking)s hay líneas con resto (unidades "
+                    "sueltas) sin bulto. Asigna un bulto a esas unidades: "
+                    "%(lines)s",
+                    picking=self.name,
+                    lines=self._pharmadus_lines_detail(missing),
+                )
             )
+        unexpected = lines.filtered(
+            lambda line: not self._pharmadus_line_has_rest(line)
+            and line.pharmadus_bulto
         )
+        if unexpected:
+            raise UserError(
+                _(
+                    "En el albarán %(picking)s hay líneas sin resto (solo "
+                    "cajas completas) con bulto. Las cajas completas se "
+                    "identifican con su SSCC: quita el bulto de esas "
+                    "líneas: %(lines)s",
+                    picking=self.name,
+                    lines=self._pharmadus_lines_detail(unexpected),
+                )
+            )
 
     def _pharmadus_line_label(self, line):
         label = line.product_id.display_name or ""

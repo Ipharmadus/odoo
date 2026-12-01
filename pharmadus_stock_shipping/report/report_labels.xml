@@ -217,7 +217,10 @@
                 </t>
                 <t t-foreach="palets" t-as="sscc">
                     <t t-set="position" t-value="palets.ids.index(sscc.id) + 1"/>
-                    <div class="page">
+                    <!-- Una etiqueta por hoja: salto antes de cada palet salvo
+                     el primero de cada albarán. -->
+                    <div class="page"
+                         t-att-style="'' if o_first and sscc_first else 'page-break-before: always;'">
                         <div class="row">
                             <div class="col-8">
                                 <strong style="font-size: 18px;">
@@ -246,7 +249,8 @@
                             (<span t-field="o.partner_id.country_id"/>)
                         </div>
 
-                        <table class="table table-sm mt-2" style="font-size: 13px;">
+                        <table class="table table-sm mt-2"
+                               style="font-size: 11px; line-height: 1.2;">
                             <thead>
                                 <tr>
                                     <th>Producto</th>
@@ -286,12 +290,12 @@
                             </div>
                         </div>
 
-                        <div class="text-center mt-3">
+                        <div style="margin-top: 4mm; text-align: center;">
                             <div t-out="sscc.name"
-                                 t-options="{'widget': 'barcode', 'symbology': 'Code128', 'width': 500, 'height': 80, 'img_style': 'width:100%;height:auto'}"/>
-                            <br/>
-                            <span t-out="sscc.name"
-                                  style="font-size: 16px; font-weight: bold;"/>
+                                 t-options="{'widget': 'barcode', 'symbology': 'Code128', 'width': 500, 'height': 80, 'img_style': 'width:100%;height:auto;display:block;margin:0 auto;'}"/>
+                            <div style="text-align: center; font-size: 16px; font-weight: bold; line-height: 1; margin-top: 0;">
+                                <t t-out="sscc.name"/>
+                            </div>
                         </div>
                     </div>
                 </t>

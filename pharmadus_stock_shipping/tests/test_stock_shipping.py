@@ -441,6 +441,14 @@ class TestStockShipping(TransactionCase):
         line2.pharmadus_bulto = 0
         self.picking._pharmadus_check_bulto()
 
+        # Sin resto no se admite bulto: las cajas completas van con su SSCC.
+        line2.pharmadus_bulto = 4
+        with self.assertRaises(UserError) as error:
+            self.picking._pharmadus_check_bulto()
+        self.assertIn("sin resto", str(error.exception))
+        line2.pharmadus_bulto = 0
+        self.picking._pharmadus_check_bulto()
+
         # Palets mixtos permitidos.
         self.line.pharmadus_palet = 1
         line2.pharmadus_palet = 0
@@ -629,6 +637,41 @@ class TestStockShipping(TransactionCase):
             self.picking.ids,
         )
         self.assertIn("(00)", html.decode())
+
+    def test_palet_labels_one_per_page(self):
+        """Cada etiqueta de palet va en su propia hoja (normal y GS1)."""
+        self.env["stock.move.line"].create(
+            {
+                "move_id": self.move.id,
+                "picking_id": self.picking.id,
+                "company_id": self.env.company.id,
+                "product_id": self.product.id,
+                "product_uom_id": self.product.uom_id.id,
+                "quantity": 24,
+                "location_id": self.stock_location.id,
+                "location_dest_id": self.customer_location.id,
+                "pharmadus_bulto": 2,
+                "pharmadus_palet": 2,
+            }
+        )
+        self.picking._pharmadus_create_sscc()
+        report_model = self.env["ir.actions.report"]
+        for report_name in (
+            "pharmadus_stock_shipping.report_palet_labels",
+            "pharmadus_stock_shipping.report_palet_labels_gs1_128",
+        ):
+            html, _report_type = report_model._render_qweb_html(
+                report_name, self.picking.ids
+            )
+            html = html.decode()
+            self.assertIn("Palet 1 de 2", html)
+            self.assertIn("Palet 2 de 2", html)
+            # Dos palets: solo el segundo lleva salto de página delante.
+            self.assertEqual(html.count("page-break-before: always;"), 1)
+            self.assertLess(
+                html.index("page-break-before: always;"),
+                html.index("Palet 2 de 2"),
+            )
 
     def test_expedition_report(self):
         html, _report_type = self.env["ir.actions.report"]._render_qweb_html(

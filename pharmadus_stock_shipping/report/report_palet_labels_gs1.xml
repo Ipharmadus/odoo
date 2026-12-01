@@ -14,7 +14,10 @@
                 <t t-foreach="palets" t-as="sscc">
                     <t t-set="position" t-value="palets.ids.index(sscc.id) + 1"/>
                     <t t-set="data" t-value="sscc._pharmadus_gs1_data()"/>
-                    <div class="page" style="font-size: 11px; padding: 0;">
+                    <!-- Una etiqueta por hoja: salto antes de cada palet salvo
+                     el primero de cada albarán. -->
+                    <div class="page"
+                         t-attf-style="font-size: 11px; padding: 0;{{ '' if o_first and sscc_first else ' page-break-before: always;' }}">
                         <div class="row" style="border-bottom: 1px solid black; padding-bottom: 4px;">
                             <div class="col-8">
                                 <strong style="font-size: 15px;">
