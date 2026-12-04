@@ -4,6 +4,7 @@
     <record id="view_pharmadus_expeditions_tree" model="ir.ui.view">
         <field name="name">pharmadus.expeditions.tree</field>
         <field name="model">stock.picking</field>
+        <field name="priority" eval="64"/>
         <field name="arch" type="xml">
             <list string="Expediciones" create="0" edit="0" delete="0">
                 <header>
@@ -36,6 +37,7 @@
     <record id="view_pharmadus_expeditions_search" model="ir.ui.view">
         <field name="name">pharmadus.expeditions.search</field>
         <field name="model">stock.picking</field>
+        <field name="priority" eval="64"/>
         <field name="arch" type="xml">
             <search string="Expediciones">
                 <field name="name"/>
