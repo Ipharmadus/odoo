@@ -21,8 +21,9 @@ Utilidades de consola para migrar datos de Pharmadus desde Odoo 8 hacia Odoo 18 
 - `scripts/propagate_lot_expiry_dates.py`: lleva a los lotes la caducidad configurada en el producto (caducidad y consumo preferente), tratando aparte las fechas marcador de «no caduca».
 - `scripts/create_bookmarks.py`: crea los marcadores del módulo `bookmark` («Quants» y
   «Movimientos pendientes» para `sandra.garcia` y `javier.decastro`; «Expediciones pendientes»,
-  con su filtro por defecto de Entregas, para `montse.garcia`, `diego.garcia` y
-  `soraya.moreno`), con sus chips de búsqueda ya resueltas.
+  con su filtro por defecto de Entregas, y «Hoja Transportista», con el filtro «No enviadas» y
+  agrupación por día y transportista de Operaciones de almacén > Expediciones, para
+  `montse.garcia`, `diego.garcia` y `soraya.moreno`), con sus chips de búsqueda ya resueltas.
 - `scripts/mark_bank_account_required.py`: marca la opción «Cuenta bancaria requerida»
   (`account.payment.method.bank_account_required`) en todos los métodos de pago salientes de la base
   de destino, archivados incluidos. No migra nada del origen: es un ajuste de configuración.
@@ -50,6 +51,10 @@ Utilidades de consola para migrar datos de Pharmadus desde Odoo 8 hacia Odoo 18 
   `--format`), emparejando por nombre + compañía. Solo pisa `origin` si sigue igual que en el 8,
   salvo `--force`; es idempotente y admite `--revert-out`. Simula por defecto; `--write` para
   escribir.
+- `scripts/migrate_bom_references.py`: pasa a la referencia (`mrp.bom.code`) de las LdM del
+  18 el texto del nombre de la LdM del 8 (`mrp.bom.name`) que no es el nombre del producto
+  (`Lista (N)` y la etiqueta final entre corchetes), emparejando por id y avisando si el
+  nombre del producto no coincide con el producto asociado.
 - `scripts/clean_product_expiry_without_times.py`: desmarca «Fecha de caducidad»
   (`product.template.use_expiration_date`) en las plantillas que tienen a 0 los cuatro tiempos de la
   sección «FECHAS» (`expiration_time`, `use_time`, `removal_time`, `alert_time`). Solo escribe en la
@@ -939,6 +944,7 @@ tenga ni de que sus ids coincidan.
 | Quants | `stock.quant` | `stock.dashboard_open_quants` | filtro por ubicación + agrupado por ubicación | `sandra.garcia`, `javier.decastro` |
 | Movimientos pendientes | `stock.move.line` | `stock.stock_move_line_action` (menú `stock.menu_stock_root`) | filtro «Pendiente» + agrupado por ubicación + filtro por ubicación de origen | `sandra.garcia`, `javier.decastro` |
 | Expediciones pendientes | `stock.picking` | `stock.action_picking_tree_outgoing` (menú `stock.menu_stock_root`, Operaciones de almacén > Entregas) | chip «favorito» que aplica el filtro por defecto `ir.filters` «Expediciones pendientes» | `montse.garcia`, `diego.garcia`, `soraya.moreno` |
+| Hoja Transportista | `stock.picking` | `pharmadus_stock_shipping.action_pharmadus_expeditions` (menú `pharmadus_stock_shipping.menu_pharmadus_expeditions`, Operaciones de almacén > Expediciones) | filtro «No enviadas» + agrupado por «Día» (`date_done:day`) y «Transportista» (`carrier_id`) | `montse.garcia`, `diego.garcia`, `soraya.moreno` |
 
 Detalles que resuelve el script:
 
@@ -946,7 +952,8 @@ Detalles que resuelve el script:
   `CY01/Devoluciones de Material`, `CY01/Rechazado Calidad`) que se buscan por `complete_name` en
   destino, porque sus ids no coinciden entre bases (en producción la de rechazado es 263 y en
   desarrollo 260).
-- **Acción, menú y vista de búsqueda** por xmlid.
+- **Acción, menú y vista de búsqueda** por xmlid, declarados en cada marcador: `stock.picking`
+  tiene dos acciones distintas (Entregas y Expediciones) y cada una usa su propia vista de búsqueda.
 - **Chips con el usuario destinatario**: `search.history` tiene su propia lista de usuarios y una
   regla de registro que solo los enseña a ellos; sin eso el marcador se abre sin filtros.
 - **Filtro por defecto y chip «favorito»**: `ir.filters` es privado de cada usuario (`user_id`) y el
@@ -955,6 +962,9 @@ Detalles que resuelve el script:
   (`is_default = True`, apagando el anterior del mismo usuario para ese modelo y acción, como hace
   la interfaz al marcar «filtro por defecto») y después el chip. Es el mismo filtro que Odoo aplica
   al abrir Operaciones de almacén > Entregas: el marcador y el filtro por defecto van juntos.
+- **`use_in_bookmark` no se fuerza**: no decide si el chip se aplica al abrir el marcador (eso lo
+  hace `suggest_ids`); el módulo lo usa para saber si el chip es exclusivo de un marcador y puede
+  borrarse con él. Los chips compartidos por dos marcadores (los de Montse) quedan en `False`.
 - **Idempotente**: si el usuario ya tiene el marcador (mismo nombre y acción) lo salta y solo enlaza
   chips que le falten; si el filtro por defecto ya existe y coincide (dominio, contexto, orden y
   `is_default`) no lo toca.
@@ -986,6 +996,55 @@ El 2026-11-25 se añadió `soraya.moreno` (usuario 272), que no tenía nada: el 
 4800, el chip 15 y el marcador 8, con los mismos campos que los de Montse y Diego. La simulación
 posterior da «YA ESTA» para los cinco usuarios (sandra, javier, montse, diego y soraya). Reversión
 en `/home/odoo/revert/bookmarks_soraya_20261125.json`.
+
+El 2026-12-01 se añadió «Hoja Transportista», el marcador de Operaciones de almacén > Expediciones
+con el filtro «No enviadas» y agrupado por día y transportista. `montse.garcia` ya lo tenía creado a
+mano (marcador 10, chips 16-18 compartidos con su marcador «Expediciones»); el script lo reconoce sin
+tocarlo y no cambia el `use_in_bookmark` de sus chips. Para `diego.garcia` creó los chips 19-21 y el
+marcador 11, y para `soraya.moreno` los chips 22-24 y el marcador 12, con la acción
+`pharmadus_stock_shipping.action_pharmadus_expeditions` y la vista
+`pharmadus_stock_shipping.view_pharmadus_expeditions_search`. La simulación posterior da «YA ESTA»
+para los tres. Reversión en `/home/odoo/revert/bookmarks_hoja_transportista_20261201.json`.
+
+La ejecución final con `--write` sobre producción (2026-12-01) da «YA ESTA» para los cinco usuarios y
+no crea nada, así que no genera fichero de reversión. En devel, esa misma pasada creó para
+`javier.decastro` los marcadores «Quants» y «Movimientos pendientes» que le faltaban (ids 19 y 20);
+la pasada siguiente ya da «YA ESTA» para todos.
+
+El 2026-12-15 se detectó que en producción no había **ningún** marcador (ni para Sandra ni para el
+resto): `res.bookmark` y `search.history` estaban vacíos y no quedaban los `ir.filters`
+«Expediciones pendientes». No es solo que se reinstalase el módulo: **la base `prod` se volvió a
+volcar/recargar el 2026-12-14** (el 9/12 la migración ya se había ejecutado sobre otra base recién
+volcada, según `/home/odoo/revert/migracion_prod_20261209/RESUMEN.md`). Pruebas:
+
+- Todos los módulos propios tienen su registro de `ir.module.module` creado el 14/12 a las 10:58 y
+  escrito a las 16:56-17:59 UTC; el `bookmark` se reinstaló, y por eso sus tablas y los `ir.filters`
+  se perdieron. El 14/12 se instala/actualiza el módulo; no hay escrituras con `write_date` del 9/12.
+- Los datos base tienen `write_date` del 1/12 (194.658 albaranes, 42.094 lotes, 182.561 asientos…).
+- Falta casi todo lo que escribió la batería del 9/12: 0 de los 17 centros de trabajo de línea
+  (frente a 17), 153 operaciones (frente a 1.539), 0 plantillas con campos de especificaciones
+  (frente a 3.936), 168 plantillas con secuencia de lote (frente a 3.542), 8.864 estados de lote
+  heredados sin normalizar, 0 lotes con tipo de envase (frente a 12.998), 0 clientes con
+  `valued_picking` (frente a 43.059), 0 `mrp.bom.code` (frente a 2.483), 0
+  `pharmadus_expedition_sent` (frente a 94.860) y 0 marcadores.
+- El 14/12 solo se re-aplicó una parte: EDI (8.044 pedidos con `customer_transmitter`, 102
+  partners con `edi_desadv`), expiración de productos (2.872 plantillas con
+  `use_expiration_date`) y parte de los canales de venta (12.496 asientos), todo con `write_date`
+  del 14/12.
+
+Se volvió a ejecutar `create_bookmarks.py --write` contra Comunitea: recreó los 10 marcadores, 22
+chips y 3 filtros por defecto (ids de marcadores 1-10; filtros 4803-4805), con reversión en
+`/home/odoo/revert/bookmarks_20261215.json`.
+
+Se relanzó la batería completa el 2026-12-15 (08:01–08:57 UTC): el resultado está en
+`/home/odoo/revert/migracion_prod_20261215/RESUMEN.md`. El único bloqueo fue la automatización
+heredada 3 (acción hija 1817), que abortaba la creación de operaciones de LdM con
+`NameError: name 'object' is not defined`; se desactivaron las automatizaciones heredadas 2 y 3 con
+`fix_legacy_crons.py --deactivate-legacy-automations` (reversión en
+`/home/odoo/revert/migracion_prod_20261215/revert/legacy_automations.json`) y se relanzó
+`03 bom_ops` (1.424 operaciones; 1.691 de LdM en total). Los pasos 18 y 20 terminan con código 1
+solo por incidencias de la fuente (250 expediciones y 42 pedidos EDI sin correspondencia); el resto
+termina con 0. Sigue pendiente `migrate_user_signatures.py`, que requiere `odoo shell` sobre `prod`.
 
 ## Cuenta bancaria requerida en los métodos de pago salientes
 
@@ -1193,3 +1252,72 @@ Resultado de la simulación previa (2026-11-19, antes de ejecutar):
   hiciera falta.
 - Quedan **567 plantillas archivadas** en cada base con el mismo caso; no se han tocado porque el
   script procesa solo activas por defecto (`--include-archived` para incluirlas).
+
+## Referencia de las LdM desde el nombre del 8
+
+En Odoo 8 el nombre de la lista de materiales (`mrp.bom.name`) lleva delante el número de
+lista y, a veces, detrás una etiqueta entre corchetes:
+
+```text
+Lista (1): 8 de Marzo (Canela Regaliz) ECO LTTA 20 pir [Dsd Intermedio-ProtocoloGenerico]
+```
+
+En Odoo 18 la LdM ya no tiene nombre; el texto que no es el producto se guarda en
+`mrp.bom.code` («Referencia»). `scripts/migrate_bom_references.py`:
+
+- empareja las LdM de origen y destino por `mrp.bom.id` (la migración conservó los ids) y
+  comprueba que las dos apuntan a la misma plantilla de producto;
+- quita del nombre el nombre del producto asociado (plantilla o variante), limpia los
+  separadores que quedan (dos puntos, espacios, guiones) y escribe el resto en `code`;
+- si el nombre del producto que aparece en la LdM no coincide con el producto asociado, lo
+  avisa con el detalle. Aun así calcula la referencia con lo que queda al quitar el
+  producto, para que un despiste no deje la referencia vacía;
+- solo escribe lo que cambia. Si el destino ya tiene otra referencia distinta, no la pisa
+  salvo `--overwrite`. Es idempotente y admite `--limit`, `--revert-out` y `--report-out`.
+
+Ejemplo del mapeo:
+
+| Odoo 8 `mrp.bom.name` | Odoo 18 `mrp.bom.code` |
+| --- | --- |
+| `Lista (1): 8 de Marzo (Canela Regaliz) ECO LTTA 20 pir [Dsd Intermedio-ProtocoloGenerico]` | `Lista (1) [Dsd Intermedio-ProtocoloGenerico]` |
+| `Lista (0): Helps Feminin 20 PL 1426/4` | `Lista (0)` |
+| `Lista (102): Piramides Te Azul/Oolong Tea 20 (I) (CAUTIVA) COL [Dsd Prod. España]` | `Lista (102) [Dsd Prod. España]` |
+| `Organic Relax LTTA Env. Indv. (1und) [Desde producto terminado]` | `[Desde producto terminado]` |
+| `Mint LTTA 20` | *(vacío: el nombre era solo el producto)* |
+
+Los avisos de nombre distinto se imprimen en dos bloques («revisar» y «solo mayúsculas,
+acentos o espacios»); el CSV de `--report-out` lleva una fila por LdM revisada, con
+`product_match`, la referencia calculada y el detalle. Las LdM archivadas también se
+procesan y quedan en el CSV, pero sus avisos no se mezclan con los de las activas.
+
+```bash
+# simulación
+python3 migracion_pharmadus_8_18/scripts/migrate_bom_references.py \
+  --config migracion_pharmadus_8_18/config.json --report-out /tmp/bom_refs.csv
+
+# escritura, guardando la reversión
+python3 migracion_pharmadus_8_18/scripts/migrate_bom_references.py \
+  --config migracion_pharmadus_8_18/config.json --write \
+  --revert-out /home/odoo/revert/bom_references_devel.json \
+  --report-out /home/odoo/revert/bom_references_devel.csv
+```
+
+Resultado de la simulación en `devel` (2026-12-02):
+
+| Concepto | `devel` |
+| --- | ---: |
+| LdM en origen | 2.649 (1.592 activas / 1.057 archivadas) |
+| LdM en destino | 2.637 (1.587 activas / 1.050 archivadas) |
+| Emparejadas por id | 2.637 |
+| Activas en origen sin LdM en destino | 9 |
+| **Referencias a escribir** | **2.475** |
+| Sin texto extra (referencia vacía) | 162 |
+| Avisos de nombre distinto (activas) | 34 |
+| Avisos solo de formato (activas) | 12 |
+
+Las 9 LdM activas del 8 sin correspondencia en el 18 son posteriores a la migración
+(ids 21802 y siguientes) y se listan en la simulación; no se pueden migrar hasta que exista su
+LdM en destino. Los avisos de nombre distinto incluyen casos como `MÉJICO` delante del
+producto, `(MZL)` que falta en el nombre de la LdM, `Mecla` por `Mezcla` o `170g` por
+`120g`; la referencia calculada conserva el texto extra que haya alrededor del producto.
+

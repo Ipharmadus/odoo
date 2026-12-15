@@ -19,6 +19,11 @@ ids coincidan.
     un unico chip de tipo "favorite" que aplica el filtro por defecto del
     usuario (ir.filters) "Expediciones pendientes": salidas que no estan hechas
     ni canceladas. Para montse.garcia, diego.garcia y soraya.moreno.
+  - Hoja Transportista: stock.picking, accion
+    pharmadus_stock_shipping.action_pharmadus_expeditions (Operaciones de
+    almacen > Expediciones), con los chips "No enviadas", agrupado por "Dia"
+    (dateGroupBy date_done) y por "Transportista" (carrier_id). Para
+    montse.garcia, diego.garcia y soraya.moreno.
 
 Las ubicaciones se buscan por nombre completo en la base de destino, porque sus
 ids no tienen por que coincidir entre bases (en produccion CY01/Rechazado
@@ -83,6 +88,8 @@ FILTRO_EXPEDICIONES = {
     "is_default": True,
 }
 
+# Cada marcador lleva su propia vista de busqueda: `stock.picking` tiene dos
+# acciones distintas (Entregas y Expediciones) y cada una usa la suya.
 MARCARDORES = [
     {
         "name": "Quants",
@@ -90,6 +97,7 @@ MARCARDORES = [
         "model": "stock.quant",
         "view_type": "list",
         "action": "stock.dashboard_open_quants",
+        "search_view": "stock.quant_search_view",
         "menu": False,
         "chips": [
             {
@@ -118,6 +126,7 @@ MARCARDORES = [
         "model": "stock.move.line",
         "view_type": "list",
         "action": "stock.stock_move_line_action",
+        "search_view": "stock.stock_move_line_view_search",
         "menu": "stock.menu_stock_root",
         "chips": [
             {
@@ -152,6 +161,7 @@ MARCARDORES = [
         "model": "stock.picking",
         "view_type": "list",
         "action": "stock.action_picking_tree_outgoing",
+        "search_view": "stock.view_picking_internal_search",
         "menu": "stock.menu_stock_root",
         "chips": [
             {
@@ -160,14 +170,37 @@ MARCARDORES = [
             },
         ],
     },
+    {
+        "name": "Hoja Transportista",
+        "users": [USUARIO_MONTSE, USUARIO_DIEGO, USUARIO_SORAYA],
+        "model": "stock.picking",
+        "view_type": "list",
+        "action": "pharmadus_stock_shipping.action_pharmadus_expeditions",
+        "search_view": "pharmadus_stock_shipping.view_pharmadus_expeditions_search",
+        "menu": "pharmadus_stock_shipping.menu_pharmadus_expeditions",
+        "chips": [
+            {
+                "type": "filter",
+                "name": "filter_not_sent",
+                "custom": False,
+                "description": "No enviadas",
+            },
+            {
+                "type": "dateGroupBy",
+                "name": "date_done",
+                "custom": False,
+                "description": "Día",
+                "value": {"intervalId": "day"},
+            },
+            {
+                "type": "groupBy",
+                "name": "carrier_id",
+                "custom": False,
+                "description": "Transportista",
+            },
+        ],
+    },
 ]
-
-# Vista de busqueda de cada modelo, por xmlid.
-VISTAS_BUSQUEDA = {
-    "stock.quant": "stock.quant_search_view",
-    "stock.move.line": "stock.stock_move_line_view_search",
-    "stock.picking": "stock.view_picking_internal_search",
-}
 
 
 def log(message):
@@ -180,7 +213,10 @@ def empty_created():
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(
-        description="Crea los marcadores de almacen (Quants, Movimientos y Expediciones pendientes)."
+        description=(
+            "Crea los marcadores de almacen (Quants, Movimientos, Expediciones "
+            "pendientes y Hoja Transportista)."
+        )
     )
     parser.add_argument(
         "--target",
@@ -258,6 +294,16 @@ def build_domain(client, campo_padre, campo):
     }
     dominio = (PLANTILLA_DOMINIO % (campo_padre, campo)).format(**ubicaciones)
     return json.dumps({"domain": dominio}, ensure_ascii=False)
+
+
+def chip_value(client, chip):
+    """Valor con el que el modulo guarda el chip (`search.history.value`)."""
+    if chip.get("campo"):
+        return build_domain(client, chip["campo_padre"], chip["campo"])
+    if "value" in chip:
+        # Los dateGroupBy guardan el intervalo, p. ej. {"intervalId": "day"}.
+        return json.dumps(chip["value"])
+    return "{}"
 
 
 def favorite_domain(user, marcador, favorito, action_id):
@@ -386,11 +432,7 @@ def chip_values(client, user, marcador, chip, model_id, search_view_id, favorite
         "name": chip["name"] or False,
         "description": chip["description"],
         "custom": chip["custom"],
-        "value": (
-            build_domain(client, chip["campo_padre"], chip["campo"])
-            if chip.get("campo")
-            else "{}"
-        ),
+        "value": chip_value(client, chip),
         "options_params": "null",
         "use_in_bookmark": True,
         "active": True,
@@ -415,18 +457,24 @@ def find_chip(client, user, marcador, chip, search_view_id, values, favorite_id=
     rows = client.search_read(
         "search.history",
         domain,
-        fields=["id", "user_ids", "use_in_bookmark", "active"],
+        fields=["id", "user_ids", "active"],
         limit=1,
     )
     return rows[0] if rows else False
 
 
 def ensure_chip_user(client, chip_row, user, write):
+    """Completa el chip para el usuario, sin tocar `use_in_bookmark`.
+
+    `use_in_bookmark` no decide si el chip se aplica al abrir el marcador (eso
+    lo hace `suggest_ids`): el modulo lo usa para saber si el chip es exclusivo
+    de un marcador y puede borrarse con el. Los chips compartidos por dos
+    marcadores (como los de Montse) van a False, y forzarlo a True haria que
+    borrar uno se llevase los chips del otro.
+    """
     valores = {}
     if user["id"] not in chip_row["user_ids"]:
         valores["user_ids"] = [(4, user["id"])]
-    if not chip_row["use_in_bookmark"]:
-        valores["use_in_bookmark"] = True
     if not chip_row["active"]:
         valores["active"] = True
     if not valores:
@@ -574,11 +622,11 @@ def create_bookmarks(client, login, write, created):
         if not model:
             log("  OMITIDO {!r}: no existe el modelo {}".format(marcador["name"], marcador["model"]))
             continue
-        search_view_id = resolve_xmlid(client, VISTAS_BUSQUEDA.get(marcador["model"]))
+        search_view_id = resolve_xmlid(client, marcador["search_view"])
         if not search_view_id:
             log(
                 "  OMITIDO {!r}: no existe la vista de busqueda {}".format(
-                    marcador["name"], VISTAS_BUSQUEDA.get(marcador["model"])
+                    marcador["name"], marcador["search_view"]
                 )
             )
             continue
