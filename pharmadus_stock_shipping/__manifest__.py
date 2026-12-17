@@ -12,6 +12,7 @@
         "pharmadus_base",
         "product_gtin_codes",
         "report_xlsx",
+        "sale_channel",
         "stock_delivery",
     ],
     "data": [
