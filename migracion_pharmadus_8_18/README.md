@@ -32,6 +32,16 @@ Utilidades de consola para migrar datos de Pharmadus desde Odoo 8 hacia Odoo 18 
 - `scripts/mark_bank_account_required.py`: marca la opción «Cuenta bancaria requerida»
   (`account.payment.method.bank_account_required`) en todos los métodos de pago salientes de la base
   de destino, archivados incluidos. No migra nada del origen: es un ajuste de configuración.
+- `scripts/configure_sepa_dd_journals.py`: añade el método de pago entrante SEPA Direct Debit v02
+  (`account_banking_sepa_direct_debit.sepa_direct_debit`) a los diarios `CREDITO ABANCA - 02 0104`,
+  `CREDITO CAJAMAR - 80 0474`, `BANKINTER - 03 5816` y `SANTANDER - 08 9356`. Simula por defecto,
+  es idempotente y avisa de los modos activos que usan el método con otro diario fijo.
+- `scripts/reassign_sepa_dd_modes.py`: lleva el modo 52 («Cobro Cli - Giro SEPA Abanca») del diario
+  102 al 211, y el modo 97 («Cobro Cli - Giro SEPA Credito Santander») del diario 88 al 37; valida
+  IDs y nombres, simula por defecto y es idempotente.
+- `scripts/fix_cobro_cli_direction.py`: pasa a `Manual Payment (inbound)` los modos «Cobro Cli» que
+  siguen en `outbound` con el método manual (archivados incluidos). Valida el método y los diarios,
+  simula por defecto y es idempotente.
 - `scripts/migrate_expedition_sent.py`: copia el contador `sent` de las expediciones del 8
   (`stock.expeditions.sent`) al albarán del 18 (`stock.picking.pharmadus_expedition_sent`),
   emparejando por nombre + compañía. Solo sube el valor, incluye salidas no canceladas (aunque
@@ -1110,6 +1120,113 @@ Transferencia *`), **5 tienen alguna línea sin cuenta bancaria de proveedor** (
 `2025/065`, `2025/145`, `2025/185` y `2025/273`; 11 líneas de 120): tampoco se confirmarán hasta
 rellenar el dato. Es justo lo que la opción pretende exigir, pero conviene repasar esas órdenes
 antes de confirmarlas. Volver atrás es desmarcar el campo en los métodos afectados.
+
+## Método de pago SEPA Direct Debit v02 en los diarios
+
+`scripts/configure_sepa_dd_journals.py` añade a los diarios indicados la línea de método de pago
+entrante (`account.payment.method.line`) del método
+`account_banking_sepa_direct_debit.sepa_direct_debit` («SEPA Direct Debit v02 (recommended)»;
+`pain.008.001.02`). En español ese registro se muestra como **«Adeudo directo SEPA para clientes»**:
+no lleva «v02» en el nombre visible. Además hay dos registros heredados `v03` y `v04` con el mismo
+código `sepa_direct_debit`, que no se tocan. El script localiza el método por XML ID y, si falta,
+por código + tipo + versión PAIN, no por el nombre.
+
+Diarios de `JOURNAL_NAMES`:
+
+- `CREDITO ABANCA - 02 0104` (id 211)
+- `CREDITO CAJAMAR - 80 0474` (id 106)
+- `BANKINTER - 03 5816` (id 113)
+- `SANTANDER - 08 9356` (id 37)
+
+No es un modo de pago (`account.payment.mode`) sino el método que acepta cada diario en su pestaña
+**Pagos entrantes**. Comportamiento:
+
+- **Idempotente:** si el diario ya tiene una línea con ese método, no duplica nada.
+- Al crear la línea copia la cuenta de cobros pendientes (`payment_account_id`) de la línea manual
+  entrante del propio diario (en Comunitea, `000002 Outstanding Receipts`, id 18882).
+- Simula por defecto; `--write` crea las líneas y después relee la base para comprobar que los
+  cuatro diarios aceptan el método.
+- Avisa (sin fallar) de los modos activos que usan este método con un diario fijo que no está en la
+  lista. En la simulación del 2026-12-17 sobre Comunitea aparecen los modos 52 «Cobro Cli - Giro SEPA
+  Abanca» (diario 102, `ABANCA - 01 8173`) y 97 «Cobro Cli - Giro SEPA Credito Santander» (diario
+  88, `CRÉDITO SANTANDER ESPAÑOL - 17 3453`). Esos dos diarios no están en `JOURNAL_NAMES`: para que
+  esos modos cumplan la restricción de `account_payment_mode` hay que añadirlos a la lista o
+  cambiarles el diario fijo con `scripts/reassign_sepa_dd_modes.py`.
+
+```bash
+# simulación
+python3 migracion_pharmadus_8_18/scripts/configure_sepa_dd_journals.py \
+  --config migracion_pharmadus_8_18/config.json.comunitea
+# escritura
+python3 migracion_pharmadus_8_18/scripts/configure_sepa_dd_journals.py \
+  --config migracion_pharmadus_8_18/config.json.comunitea --write
+```
+
+Resultado de la ejecución del 2026-12-17 en Comunitea: se crearon las líneas **1263** (diario 211),
+**1264** (106), **1265** (113) y **1266** (37), todas con la cuenta 18882; la simulación posterior ya
+no tiene nada pendiente.
+
+## Diario fijo de los modos de adeudo directo SEPA 52 y 97
+
+`scripts/reassign_sepa_dd_modes.py` cambia el diario fijo de los dos modos de domiciliación de
+clientes que quedaban apuntando a diarios sin el método:
+
+| Modo | Nombre | Diario actual | Diario nuevo |
+| --- | --- | --- | --- |
+| 52 | Cobro Cli - Giro SEPA Abanca | 102 `ABANCA - 01 8173` | 211 `CREDITO ABANCA - 02 0104` |
+| 97 | Cobro Cli - Giro SEPA Credito Santander | 88 `CRÉDITO SANTANDER ESPAÑOL - 17 3453` | 37 `SANTANDER - 08 9356` |
+
+Los IDs de los modos y de los diarios se comprueban contra los nombres esperados. En SIGI y en
+Comunitea los IDs coinciden (52/97 y 102/88 como origen, 211/37 como destino), pero si en otra base
+no coincidieran el script se detiene antes de escribir. También exige que el diario actual sea el de
+origen (o ya el de destino, para ser idempotente), que el modo esté activo y sea entrante, y que el
+diario destino tenga habilitado el método del modo (si no, recuerda ejecutar antes
+`configure_sepa_dd_journals.py`). Simula por defecto y, al escribir, relee los modos para comprobar
+que quedan en el diario destino.
+
+```bash
+# simulación
+python3 migracion_pharmadus_8_18/scripts/reassign_sepa_dd_modes.py \
+  --config migracion_pharmadus_8_18/config.json.comunitea
+# escritura
+python3 migracion_pharmadus_8_18/scripts/reassign_sepa_dd_modes.py \
+  --config migracion_pharmadus_8_18/config.json.comunitea --write
+```
+
+Resultado de la ejecución del 2026-12-17 en Comunitea: los modos 52 y 97 quedan apuntando a los
+diarios 211 y 37 respectivamente; la comprobación posterior no dio errores y la simulación
+siguiente ya no tiene cambios pendientes.
+
+## Dirección de los modos de pago «Cobro Cli»
+
+`scripts/fix_cobro_cli_direction.py` corrige los modos `account.payment.mode` cuyo nombre empieza
+por «Cobro Cli» y siguen con `payment_type = outbound` y método `[manual] Manual Payment (outbound)`.
+Los pasa a `[manual] Manual Payment (inbound)`. `payment_type` es un campo relacionado con el método,
+así que pasa a `inbound`; no se tocan el resto de campos del modo. Incluye los archivados: siguen
+asignados a documentos históricos y deben ser coherentes si se consultan o reactivan. No toca los
+cuatro modos de domiciliación SEPA (ya son inbound) ni los «Pago Pro».
+
+- Antes de escribir exige que todos los modos outbound del ámbito usen exactamente el método manual
+  outbound, que su diario (fijo o variable) exista, sea de la misma compañía y tenga habilitado el
+  método manual inbound; si algo no cuadra, se detiene.
+- Idempotente; simula por defecto y, al escribir, relee todos los modos «Cobro Cli» para comprobar
+  que quedan entrantes.
+- Solo corrige la definición de los modos, no reasigna documentos históricos: los pedidos y facturas
+  de compra antiguos que venían usando modos «Cobro Cli» (sobre todo el modo 9) hay que revisarlos
+  aparte si se quiere coherencia total.
+
+```bash
+# simulación
+python3 migracion_pharmadus_8_18/scripts/fix_cobro_cli_direction.py \
+  --config migracion_pharmadus_8_18/config.json.comunitea
+# escritura
+python3 migracion_pharmadus_8_18/scripts/fix_cobro_cli_direction.py \
+  --config migracion_pharmadus_8_18/config.json.comunitea --write
+```
+
+Resultado de la ejecución del 2026-12-17 en Comunitea: los **26 modos outbound manual** (24 activos
+y 2 archivados) pasaron a `Manual Payment (inbound)`. Quedan los **30 modos «Cobro Cli» entrantes**
+(4 SEPA Direct Debit + 26 manual inbound); la simulación posterior ya no tiene nada pendiente.
 
 ## Informes heredados que apuntan a un modelo que ya no existe
 
