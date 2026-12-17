@@ -63,6 +63,7 @@ digraph pharmadus_addons {
   "pharmadus_base" -> "pharmadus_stock_shipping" [style=solid];
   "product_gtin_codes" -> "pharmadus_stock_shipping" [style=solid];
   "report_xlsx" -> "pharmadus_stock_shipping" [style=dashed];
+  "sale_channel" -> "pharmadus_stock_shipping" [style=dashed];
   "stock_delivery" -> "pharmadus_stock_shipping" [style=dashed];
   "pharmadus_stock_shipping" -> "pharmadus.picking.bulto" [label="model", color="#888888"];
   "pharmadus_stock_shipping" -> "pharmadus.sscc" [label="model", color="#888888"];
