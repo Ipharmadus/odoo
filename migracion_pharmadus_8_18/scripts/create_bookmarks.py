@@ -1,6 +1,7 @@
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 
-"""Crea los marcadores de la web (modulo `bookmark`) que usa almacen.
+"""Crea los marcadores de la web (modulo `bookmark`) y filtros por defecto que
+usa almacen.
 
 No migra nada de otra base: los marcadores estan definidos aqui, con sus chips
 de busqueda, y se crean tal cual en la base que se indique (por defecto
@@ -16,14 +17,22 @@ ids coincidan.
     sandra.garcia y javier.decastro.
   - Expediciones pendientes: stock.picking, accion
     stock.action_picking_tree_outgoing (Operaciones de almacen > Entregas), con
-    un unico chip de tipo "favorite" que aplica el filtro por defecto del
-    usuario (ir.filters) "Expediciones pendientes": salidas que no estan hechas
-    ni canceladas. Para montse.garcia, diego.garcia y soraya.moreno.
+    un unico chip de tipo "favorite" que aplica el filtro (ir.filters)
+    "Expediciones pendientes": salidas que no estan hechas ni canceladas. Para
+    montse.garcia, diego.garcia y soraya.moreno.
   - Hoja Transportista: stock.picking, accion
     pharmadus_stock_shipping.action_pharmadus_expeditions (Operaciones de
     almacen > Expediciones), con los chips "No enviadas", agrupado por "Dia"
     (dateGroupBy date_done) y por "Transportista" (carrier_id). Para
     montse.garcia, diego.garcia y soraya.moreno.
+  - Filtro por defecto "Por defecto" del Resumen de inventario
+    (/odoo/inventory, accion stock.stock_picking_type_action): deja solo las
+    tarjetas "Consumo para uso interno", "Devoluciones de Material" y
+    "Descuadres de Inventario". Para montse.garcia, diego.garcia y
+    soraya.moreno.
+  - Filtro por defecto "Entregas" del listado de Entregas (/odoo/deliveries,
+    accion stock.action_picking_tree_outgoing): salidas confirmadas, en espera
+    o asignadas. Para montse.garcia, diego.garcia y soraya.moreno.
 
 Las ubicaciones se buscan por nombre completo en la base de destino, porque sus
 ids no tienen por que coincidir entre bases (en produccion CY01/Rechazado
@@ -73,10 +82,11 @@ PLANTILLA_DOMINIO = (
     '["|", ("%s", "=", {calidad}), ("%s", "in", [{devoluciones}, {rechazado}])]'
 )
 
-# Filtro por defecto (ir.filters) de "Expediciones pendientes". Se copia tal
+# Filtro (ir.filters) del marcador "Expediciones pendientes". Se copia tal
 # cual del que crea la interfaz en Operaciones de almacen > Entregas con
-# "guardar busqueda actual" y "filtro por defecto": dominio, contexto y orden
-# van como los guarda Odoo, no como los escribe el usuario.
+# "guardar busqueda actual": dominio, contexto y orden van como los guarda
+# Odoo, no como los escribe el usuario. No es el filtro por defecto de
+# Entregas: ese es FILTRO_ENTREGAS; este queda para el chip "favorite".
 FILTRO_EXPEDICIONES = {
     "name": "Expediciones pendientes",
     "domain": (
@@ -85,8 +95,57 @@ FILTRO_EXPEDICIONES = {
     ),
     "context": "{'group_by': []}",
     "sort": '["name"]',
+    "is_default": False,
+}
+
+# Filtro por defecto del Resumen de inventario (/odoo/inventory, accion
+# stock.stock_picking_type_action). Se copia del "Por defecto" de
+# montse.garcia sin la tarjeta Recepciones: deja solo esas tres tarjetas de
+# tipos de operacion.
+FILTRO_INVENTARIO = {
+    "name": "Por defecto",
+    "model": "stock.picking.type",
+    "action": "stock.stock_picking_type_action",
+    "domain": (
+        '["|", "|", ("name", "=", "Consumo para uso interno"),'
+        ' ("name", "=", "Devoluciones de Material"),'
+        ' ("name", "=", "Descuadres de Inventario")]'
+    ),
+    "context": "{'group_by': []}",
+    "sort": "[]",
     "is_default": True,
 }
+
+# Filtro por defecto de Entregas (/odoo/deliveries, accion
+# stock.action_picking_tree_outgoing). Se copia del "Entregas" de
+# montse.garcia: salidas confirmadas, en espera o asignadas.
+FILTRO_ENTREGAS = {
+    "name": "Entregas",
+    "model": "stock.picking",
+    "action": "stock.action_picking_tree_outgoing",
+    "domain": (
+        '["&", ("picking_type_code", "=", "outgoing"), "|",'
+        ' ("state", "in", ("confirmed", "waiting")),'
+        ' ("state", "=", "assigned")]'
+    ),
+    "context": "{'group_by': []}",
+    "sort": '["name"]',
+    "is_default": True,
+}
+
+# Filtros por defecto que no dependen de un marcador: se aplican al abrir la
+# accion. `ir.filters` es privado de cada usuario, asi que se crea uno por
+# persona.
+FILTROS_DEFECTO = [
+    {
+        "users": [USUARIO_MONTSE, USUARIO_DIEGO, USUARIO_SORAYA],
+        "filter": FILTRO_INVENTARIO,
+    },
+    {
+        "users": [USUARIO_MONTSE, USUARIO_DIEGO, USUARIO_SORAYA],
+        "filter": FILTRO_ENTREGAS,
+    },
+]
 
 # Cada marcador lleva su propia vista de busqueda: `stock.picking` tiene dos
 # acciones distintas (Entregas y Expediciones) y cada una usa la suya.
@@ -404,6 +463,42 @@ def ensure_favorite(client, user, marcador, favorito, action_id, write, created)
     return filter_id
 
 
+def ensure_user_default_filters(client, user, write, created):
+    """Crea los filtros por defecto que no dependen de un marcador."""
+    login = user["login"]
+    for entry in FILTROS_DEFECTO:
+        if login not in entry["users"]:
+            continue
+        filtro = entry["filter"]
+        model = client.search_read(
+            "ir.model", [("model", "=", filtro["model"])], fields=["id"], limit=1
+        )
+        if not model:
+            log(
+                "  OMITIDO filtro {!r}: no existe el modelo {}".format(
+                    filtro["name"], filtro["model"]
+                )
+            )
+            continue
+        action_id = resolve_xmlid(client, filtro["action"])
+        if not action_id:
+            log(
+                "  OMITIDO filtro {!r}: no existe la accion {}".format(
+                    filtro["name"], filtro["action"]
+                )
+            )
+            continue
+        ensure_favorite(
+            client,
+            user,
+            {"model": filtro["model"]},
+            filtro,
+            action_id,
+            write,
+            created,
+        )
+
+
 def chip_values(client, user, marcador, chip, model_id, search_view_id, favorite_id=False):
     """Valores con los que el modulo guarda un chip de `search.history`."""
     if chip["type"] == "favorite":
@@ -641,6 +736,7 @@ def create_bookmarks(client, login, write, created):
         create_new_bookmark(
             client, user, marcador, action_id, search_view_id, model[0]["id"], write, created
         )
+    ensure_user_default_filters(client, user, write, created)
     return created
 
 

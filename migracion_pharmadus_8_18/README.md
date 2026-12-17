@@ -19,11 +19,16 @@ Utilidades de consola para migrar datos de Pharmadus desde Odoo 8 hacia Odoo 18 
 - `scripts/migrate_lot_sequences.py`: asigna a los productos de Odoo 18 el secuenciador de lote que tienen en Odoo 8 (`product.template.sequence_id` → `lot_sequence_id`), creando en destino las secuencias que falten.
 - `scripts/fix_legacy_crons.py`: repara crones y workflows heredados de la migración (nombres de cron desincronizados, crones obsoletos de `queue_job`, filtros de `sale_automatic_workflow` y código de crones con API antigua).
 - `scripts/propagate_lot_expiry_dates.py`: lleva a los lotes la caducidad configurada en el producto (caducidad y consumo preferente), tratando aparte las fechas marcador de «no caduca».
+- `scripts/fill_receipt_lot_names.py`: rellena el nombre de lote sugerido (`lot_name`) en las líneas de recepciones abiertas importadas de Odoo 8, con la secuencia de lote del producto. Simula por defecto y con `--write` guarda la reversión.
 - `scripts/create_bookmarks.py`: crea los marcadores del módulo `bookmark` («Quants» y
   «Movimientos pendientes» para `sandra.garcia` y `javier.decastro`; «Expediciones pendientes»,
-  con su filtro por defecto de Entregas, y «Hoja Transportista», con el filtro «No enviadas» y
-  agrupación por día y transportista de Operaciones de almacén > Expediciones, para
+  con su chip del filtro «Expediciones pendientes», y «Hoja Transportista», con el filtro «No
+  enviadas» y agrupación por día y transportista de Operaciones de almacén > Expediciones, para
   `montse.garcia`, `diego.garcia` y `soraya.moreno`), con sus chips de búsqueda ya resueltas.
+  También crea para esas tres personas el filtro por defecto «Por defecto» del Resumen de inventario
+  (`/odoo/inventory`), que deja solo las tarjetas «Consumo para uso interno», «Devoluciones de
+  Material» y «Descuadres de Inventario», y el filtro por defecto «Entregas» del listado de
+  Entregas (`/odoo/deliveries`), que deja las salidas confirmadas, en espera o asignadas.
 - `scripts/mark_bank_account_required.py`: marca la opción «Cuenta bancaria requerida»
   (`account.payment.method.bank_account_required`) en todos los métodos de pago salientes de la base
   de destino, archivados incluidos. No migra nada del origen: es un ajuste de configuración.
@@ -943,8 +948,22 @@ tenga ni de que sus ids coincidan.
 | --- | --- | --- | --- | --- |
 | Quants | `stock.quant` | `stock.dashboard_open_quants` | filtro por ubicación + agrupado por ubicación | `sandra.garcia`, `javier.decastro` |
 | Movimientos pendientes | `stock.move.line` | `stock.stock_move_line_action` (menú `stock.menu_stock_root`) | filtro «Pendiente» + agrupado por ubicación + filtro por ubicación de origen | `sandra.garcia`, `javier.decastro` |
-| Expediciones pendientes | `stock.picking` | `stock.action_picking_tree_outgoing` (menú `stock.menu_stock_root`, Operaciones de almacén > Entregas) | chip «favorito» que aplica el filtro por defecto `ir.filters` «Expediciones pendientes» | `montse.garcia`, `diego.garcia`, `soraya.moreno` |
+| Expediciones pendientes | `stock.picking` | `stock.action_picking_tree_outgoing` (menú `stock.menu_stock_root`, Operaciones de almacén > Entregas) | chip «favorito» que aplica el filtro `ir.filters` «Expediciones pendientes» (no es el filtro por defecto de Entregas) | `montse.garcia`, `diego.garcia`, `soraya.moreno` |
 | Hoja Transportista | `stock.picking` | `pharmadus_stock_shipping.action_pharmadus_expeditions` (menú `pharmadus_stock_shipping.menu_pharmadus_expeditions`, Operaciones de almacén > Expediciones) | filtro «No enviadas» + agrupado por «Día» (`date_done:day`) y «Transportista» (`carrier_id`) | `montse.garcia`, `diego.garcia`, `soraya.moreno` |
+
+Además de los marcadores, el script crea para `montse.garcia`, `diego.garcia` y `soraya.moreno`
+el filtro por defecto `ir.filters` «Por defecto» de `stock.picking.type` / acción
+`stock.stock_picking_type_action` (`/odoo/inventory`). La definición es la del filtro que tenía
+`montse.garcia` en producción sin la tarjeta «Recepciones»: deja visibles solo las tarjetas
+«Consumo para uso interno», «Devoluciones de Material» y «Descuadres de Inventario». Es un filtro
+privado de cada usuario (`user_id`), así que se crea uno por persona.
+
+También crea para las mismas tres personas el filtro por defecto `ir.filters` «Entregas» de
+`stock.picking` / acción `stock.action_picking_tree_outgoing` (`/odoo/deliveries`), con el dominio
+que deja las salidas confirmadas, en espera o asignadas. Es la copia del filtro que tenía
+`montse.garcia` en producción. Al ser el mismo usuario, modelo y acción que el filtro del marcador
+«Expediciones pendientes», este último deja de ser el filtro por defecto (sigue disponible como
+chip «favorito» del marcador).
 
 Detalles que resuelve el script:
 
@@ -956,12 +975,12 @@ Detalles que resuelve el script:
   tiene dos acciones distintas (Entregas y Expediciones) y cada una usa su propia vista de búsqueda.
 - **Chips con el usuario destinatario**: `search.history` tiene su propia lista de usuarios y una
   regla de registro que solo los enseña a ellos; sin eso el marcador se abre sin filtros.
-- **Filtro por defecto y chip «favorito»**: `ir.filters` es privado de cada usuario (`user_id`) y el
-  chip de tipo `favorite` de `search.history` apunta a ese registro por `favorite_id`, así que cada
-  usuario necesita **su** filtro y **su** chip. El script crea primero el filtro
-  (`is_default = True`, apagando el anterior del mismo usuario para ese modelo y acción, como hace
-  la interfaz al marcar «filtro por defecto») y después el chip. Es el mismo filtro que Odoo aplica
-  al abrir Operaciones de almacén > Entregas: el marcador y el filtro por defecto van juntos.
+- **Filtros y chips «favorito»**: `ir.filters` es privado de cada usuario (`user_id`) y el chip de
+  tipo `favorite` de `search.history` apunta a ese registro por `favorite_id`, así que cada usuario
+  necesita **su** filtro y **su** chip. El filtro del marcador «Expediciones pendientes» se crea con
+  `is_default = False` (el chip lo sigue aplicando al abrir el marcador); el filtro por defecto de
+  esa acción es «Entregas», que se crea aparte y apaga cualquier otro predeterminado del mismo
+  usuario, modelo y acción, como hace la interfaz al marcar «filtro por defecto».
 - **`use_in_bookmark` no se fuerza**: no decide si el chip se aplica al abrir el marcador (eso lo
   hace `suggest_ids`); el módulo lo usa para saber si el chip es exclusivo de un marcador y puede
   borrarse con él. Los chips compartidos por dos marcadores (los de Montse) quedan en `False`.
@@ -1320,4 +1339,49 @@ Las 9 LdM activas del 8 sin correspondencia en el 18 son posteriores a la migrac
 LdM en destino. Los avisos de nombre distinto incluyen casos como `MÉJICO` delante del
 producto, `(MZL)` que falta en el nombre de la LdM, `Mecla` por `Mezcla` o `170g` por
 `120g`; la referencia calculada conserva el texto extra que haya alrededor del producto.
+
+## Nombres de lote sugeridos en recepciones importadas
+
+`scripts/fill_receipt_lot_names.py` rellena `stock.move.line.lot_name` en las recepciones
+abiertas importadas de Odoo 8, para que muestren el mismo nombre de lote sugerido que las
+que nacen de un pedido de compra nuevo.
+
+El módulo `pharmadus_base` rellena ese campo solo al crear la línea de movimiento
+(`default_get`, `onchange` y `create` de `stock.move.line`, con
+`_pharmadus_get_lot_name_from_sequence`). Las líneas que llegan en el volcado de Odoo 8 ya
+existen y no pasan por ese `create`, así que quedan con `lot_name` vacío aunque el producto
+tenga secuencia. No se recalcula al abrir el albarán.
+
+El script:
+
+- recorre los albaranes de entrada abiertos (ni `done` ni `cancel`) de tipos de operación
+  que crean lotes (`use_create_lots`);
+- busca sus líneas sin `lot_id` ni `lot_name`;
+- se queda con los productos que tienen trazabilidad y `lot_sequence_id`;
+- llama a `ir.sequence.next_by_id()` de la secuencia del producto, igual que el hook, y
+  escribe el resultado en `lot_name`;
+- es idempotente: una segunda pasada no encuentra líneas pendientes;
+- simula por defecto; con `--write` guarda la reversión (`--revert-out`, que restaura
+  `lot_name` pero no rebobina las secuencias porque `next_by_id()` sí las consume);
+- admite `--limit`, `--picking-ids`, `--verbose` y `--restore-from`.
+
+Uso contra Comunitea:
+
+```bash
+# simulación
+python3 migracion_pharmadus_8_18/scripts/fill_receipt_lot_names.py \
+  --config migracion_pharmadus_8_18/config.json.comunitea
+
+# escritura, guardando la reversión
+python3 migracion_pharmadus_8_18/scripts/fill_receipt_lot_names.py \
+  --config migracion_pharmadus_8_18/config.json.comunitea --write --verbose \
+  --revert-out /home/odoo/revert/fill_receipt_lot_names_prod_20261216/revert.json
+```
+
+Resultado en Comunitea (`prod`, 2026-12-16): en la primera pasada, 103 líneas de 101
+productos y 9 secuencias; en la re-ejecución completa posterior a la recarga de la base se
+rellenaron **104 líneas** con **0 errores** y 0 pendientes en la simulación posterior. La
+reversión de esta última pasada está en
+`/home/odoo/revert/migracion_prod_20261216_1410/revert/lot_names.json` (104 líneas; no
+rebobina las secuencias).
 
