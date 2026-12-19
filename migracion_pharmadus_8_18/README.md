@@ -51,6 +51,10 @@ Utilidades de consola para migrar datos de Pharmadus desde Odoo 8 hacia Odoo 18 
   `quality_control_oca.group_quality_control_manager` («Control de calidad / Responsable»), que es
   el que puede validar transferencias internas cuya ubicación de origen sea Control de calidad o una
   hija suya. Simula por defecto, es idempotente y comprueba el alta tras escribir.
+- `scripts/configure_stock_report_menus.py`: ajuste de datos de una sola vez de
+  `ir.ui.menu.groups_id` para que los usuarios del almacén (`stock.group_stock_user`) vean
+  «Almacén > Informes > Inventario» sin ser Responsable; el resto de informes de Almacén queda
+  reservado a `stock.group_stock_manager`. Simula por defecto, es idempotente y guarda reversión.
 - `scripts/migrate_expedition_sent.py`: copia el contador `sent` de las expediciones del 8
   (`stock.expeditions.sent`) al albarán del 18 (`stock.picking.pharmadus_expedition_sent`),
   emparejando por nombre + compañía. Solo sube el valor, incluye salidas no canceladas (aunque
@@ -1369,6 +1373,29 @@ python3 migracion_pharmadus_8_18/scripts/add_quality_control_managers.py \
 La reversión guarda los usuarios añadidos; para quitarlos se escribe el grupo con el comando
 `(3, group_id)` en su `groups_id`. El paso `14f quality_managers` de `run_migracion.sh` lo
 ejecuta en la batería completa.
+
+## Menús de informes de almacén para usuarios
+
+`scripts/configure_stock_report_menus.py` es un ajuste de **datos de una sola vez** (no es código
+de módulo): escribe `ir.ui.menu.groups_id` por XML-RPC para que:
+
+- **Almacén > Informes** (`stock.menu_warehouse_report`) y su hijo **Inventario**
+  (`stock.menu_valuation`) incluyan `stock.group_stock_user` («Almacén / Usuario»).
+- Los otros hijos de «Informes» (`stock.menu_product_stock`, `stock.stock_move_line_menu`,
+  `stock.stock_move_menu` y `stock_account.menu_valuation`) queden solo para
+  `stock.group_stock_manager` («Almacén / Responsable»).
+
+Así todos los usuarios del almacén ven únicamente **Almacén > Informes > Inventario**, sin
+añadirlos a Responsable ni tocar sus grupos. Simula por defecto, es idempotente y con
+`--revert-out` guarda los grupos anteriores de los menús cambiados.
+
+```bash
+python3 migracion_pharmadus_8_18/scripts/configure_stock_report_menus.py \
+  --config migracion_pharmadus_8_18/config.json.comunitea
+python3 migracion_pharmadus_8_18/scripts/configure_stock_report_menus.py \
+  --config migracion_pharmadus_8_18/config.json.comunitea --write \
+  --revert-out /home/odoo/revert/stock_report_menu_groups_20261219.json
+```
 
 ## Informes heredados que apuntan a un modelo que ya no existe
 

@@ -1,6 +1,6 @@
 # Models
 
-Generated: `2026-12-19T12:22:46+00:00`
+Generated: `2026-12-19T12:45:26+00:00`
 
 ## pharmadus_base
 
