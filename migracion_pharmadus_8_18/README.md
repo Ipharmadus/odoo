@@ -111,6 +111,37 @@ Ejemplo:
 
 Si alguno de los entornos usa un certificado interno o una cadena incompleta, puedes usar `false` temporalmente en `verify_ssl`.
 
+## Batería completa
+
+`run_migracion.sh` es el orquestador de referencia y vive en el repo. Ejecuta los
+mismos pasos y en el mismo orden que las baterías de diciembre de 2026. Por defecto
+**simula**; con `--write` escribe y guarda las reversiones.
+
+```bash
+# Simulación completa contra Comunitea
+migracion_pharmadus_8_18/run_migracion.sh \
+  --config migracion_pharmadus_8_18/config.json.comunitea
+
+# Escritura completa contra Comunitea
+migracion_pharmadus_8_18/run_migracion.sh \
+  --config migracion_pharmadus_8_18/config.json.comunitea --write
+```
+
+- `--run-dir DIR`: directorio de la ejecución; por defecto crea
+  `/home/odoo/revert/migracion_{sim,write}_AAAAMMDD_HHMMSS` (UTC).
+- `--only 06,08` (números) o `--only expiry,lot_dates` (nombres): ejecuta solo esos
+  pasos. No reordena dependencias: por ejemplo `03` necesita el mapa que genera `02`.
+- `--timeout SEGUNDOS`: tiempo máximo por paso (7200 por defecto).
+- Deja `status.tsv`, `runner.log`, un log por paso y el marcador `DONE` en
+  `<run-dir>/<sim|write>/`; las reversiones van a `<run-dir>/revert/`.
+- El paso `06 expiry` pasa siempre `--sugerencias todas`, que además es el valor por
+  defecto del script.
+- No se detiene al primer paso con error: continúa para dejar el estado completo y
+  termina con código 1 si alguno devolvió `rc != 0`.
+
+Los `run_*.sh` de `/home/odoo/revert/migracion_*/` son lanzadores fechados de
+ejecuciones pasadas, no el script de referencia.
+
 ## Primer script disponible
 
 `scripts/migrate_product_specifications.py` migra estos campos de `product.template`:
