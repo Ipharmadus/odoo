@@ -37,6 +37,11 @@ ids coincidan.
     tres ubicaciones que el marcador del mismo nombre) y "Ubicaciones internas"
     (todos los quants de ubicaciones internas), agrupados por ubicacion. Para
     sandra.garcia y javier.decastro.
+  - Filtro guardado "Movimientos pendientes" de stock.move.line para la accion
+    stock.stock_move_line_action ("Moves History", /odoo/action-2338): el
+    mismo filtro de ubicaciones sobre picking_location_id y los estados que no
+    sean done, draft ni cancel; agrupado por location_id y ordenado por id
+    descendente. Para sandra.garcia y javier.decastro.
 
 Las ubicaciones se buscan por nombre completo en la base de destino, porque sus
 ids no tienen por que coincidir entre bases (en produccion CY01/Rechazado
@@ -160,6 +165,18 @@ FILTRO_UBICACIONES_INTERNAS = {
     "is_default": False,
 }
 
+# Filtro guardado "Movimientos pendientes" de stock.move.line para la accion
+# stock.stock_move_line_action ("Moves History", /odoo/action-2338). Lo creo
+# Sandra el 2026-12-19. Es el filtro por defecto de esa accion.
+FILTRO_MOVIMIENTOS_PENDIENTES = {
+    "name": "Movimientos pendientes",
+    "model": "stock.move.line",
+    "action": "stock.stock_move_line_action",
+    "context": "{'group_by': ['location_id']}",
+    "sort": '["id desc"]',
+    "is_default": True,
+}
+
 # Filtros (ir.filters) que no dependen de un chip de un marcador: se aplican
 # al abrir la accion o se guardan en la busqueda. `ir.filters` es privado de
 # cada usuario, asi que se crea uno por persona.
@@ -180,6 +197,11 @@ FILTROS_DEFECTO = [
     {
         "users": [USUARIO_SANDRA, USUARIO_JAVIER],
         "filter": FILTRO_UBICACIONES_INTERNAS,
+    },
+    {
+        "users": [USUARIO_SANDRA, USUARIO_JAVIER],
+        "filter": FILTRO_MOVIMIENTOS_PENDIENTES,
+        "domain_builder": "movimientos_pendientes",
     },
 ]
 
@@ -403,6 +425,19 @@ def quants_filter_domain(client):
     )
 
 
+def movimientos_pendientes_filter_domain(client):
+    """Dominio de "Movimientos pendientes" con las tres ubicaciones por nombre."""
+    return (
+        '["&", "|", ("picking_location_id.location_id", "=", {calidad}),'
+        ' ("picking_location_id", "in", [{devoluciones}, {rechazado}]),'
+        ' ("state", "not in", ["done", "draft", "cancel"])]'
+    ).format(
+        calidad=find_location(client, UBICACION_CALIDAD),
+        devoluciones=find_location(client, UBICACION_DEVOLUCIONES),
+        rechazado=find_location(client, UBICACION_RECHAZADO),
+    )
+
+
 def chip_value(client, chip):
     """Valor con el que el modulo guarda el chip (`search.history.value`)."""
     if chip.get("campo"):
@@ -521,6 +556,9 @@ def ensure_user_default_filters(client, user, write, created):
         if entry.get("domain_builder") == "quants":
             filtro = dict(filtro)
             filtro["domain"] = quants_filter_domain(client)
+        elif entry.get("domain_builder") == "movimientos_pendientes":
+            filtro = dict(filtro)
+            filtro["domain"] = movimientos_pendientes_filter_domain(client)
         model = client.search_read(
             "ir.model", [("model", "=", filtro["model"])], fields=["id"], limit=1
         )

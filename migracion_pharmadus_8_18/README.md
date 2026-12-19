@@ -1056,6 +1056,14 @@ dos filtros privados de `stock.quant` sobre la acción `stock.dashboard_open_qua
 Ambos son `ir.filters` privados de cada persona: Sandra ya los tiene creados y el script los
 reconoce sin tocarlos; para Javier se crean en la primera ejecución.
 
+También el 2026-12-19 Sandra creó el filtro guardado **«Movimientos pendientes»** de
+`stock.move.line` sobre la acción `stock.stock_move_line_action` (`/odoo/action-2338`,
+«Moves History»); el script lo crea para los mismos dos usuarios con `is_default = True`,
+`context = {'group_by': ['location_id']}` y `sort = ["id desc"]`. Su dominio es el mismo filtro
+de las tres ubicaciones sobre `picking_location_id`, más «no terminados»:
+`["&", "|", ("picking_location_id.location_id", "=", <Control de calidad>), ("picking_location_id", "in", [<Devoluciones de Material>, <Rechazado Calidad>]), ("state", "not in", ["done", "draft", "cancel"])]`.
+Los ids se resuelven por `complete_name`, igual que en «Quants».
+
 ```bash
 python3 migracion_pharmadus_8_18/scripts/create_bookmarks.py            # simulación
 python3 migracion_pharmadus_8_18/scripts/create_bookmarks.py --write    # creación
