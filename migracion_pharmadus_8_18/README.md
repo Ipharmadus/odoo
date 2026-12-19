@@ -155,7 +155,9 @@ migracion_pharmadus_8_18/run_migracion.sh \
   `14e popular_santander` (`fix_popular_to_santander.py`). Son idempotentes y se ejecutan en
   ese orden. El paso `14f quality_managers` añade a Sandra y Javier al grupo
   `quality_control_oca.group_quality_control_manager` («Control de calidad / Responsable»).
-  `migrate_user_signatures.py` no entra en la batería: requiere `odoo shell`.
+  El paso `14g stock_report_menus` ejecuta `configure_stock_report_menus.py`, que ajusta los
+  grupos de los menús de Almacén > Informes. `migrate_user_signatures.py` no entra en la
+  batería: requiere `odoo shell`.
 - No se detiene al primer paso con error: continúa para dejar el estado completo y
   termina con código 1 si alguno devolvió `rc != 0`.
 

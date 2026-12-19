@@ -174,6 +174,8 @@ run_step 14e popular_santander fix_popular_to_santander.py
 # Sandra y Javier: grupo Control de calidad/Responsable (para validar
 # transferencias internas que salen de Control de calidad).
 run_step 14f quality_managers add_quality_control_managers.py --rev quality_control_managers.json
+# Menús de informes: los usuarios de almacén ven solo Almacén > Informes > Inventario.
+run_step 14g stock_report_menus configure_stock_report_menus.py --rev stock_report_menus.json
 
 # create_bookmarks usa --target en vez de --config.
 if [ "$WRITE" -eq 1 ]; then
