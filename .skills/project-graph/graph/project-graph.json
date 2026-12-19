@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-19T12:07:14+00:00",
+  "generated_at": "2026-12-19T12:22:46+00:00",
   "repo_root": "/opt/pharmadus/odoo/custom/src/pharmadus",
   "addons": {
     "pharmadus_base": {
       "path": "pharmadus_base",
       "manifest": {
         "name": "Pharmadus Base",
-        "version": "18.0.1.1.1",
+        "version": "18.0.1.2.0",
         "depends": [
           "base",
           "mail",
@@ -389,7 +389,7 @@
         {
           "class": "StockPicking",
           "file": "pharmadus_base/models/stock_picking.py",
-          "line": 7,
+          "line": 11,
           "name": null,
           "inherit": "stock.picking",
           "inherits": null,
@@ -1296,6 +1296,10 @@
           "records": [
             {
               "id": "view_picking_form_pharmadus_lot_labels",
+              "model": "ir.ui.view"
+            },
+            {
+              "id": "view_picking_form_pharmadus_quality_validation",
               "model": "ir.ui.view"
             }
           ],

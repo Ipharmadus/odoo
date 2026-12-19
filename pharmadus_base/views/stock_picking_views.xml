@@ -16,4 +16,24 @@
             </xpath>
         </field>
     </record>
+
+    <!-- En transferencias internas que salen de «CY01/Control de calidad» o
+         de una sububicación suya, Validar solo debe mostrarse al grupo
+         Control de calidad/Responsable. -->
+    <record id="view_picking_form_pharmadus_quality_validation" model="ir.ui.view">
+        <field name="name">stock.picking.form.pharmadus.quality.validation</field>
+        <field name="model">stock.picking</field>
+        <field name="inherit_id" ref="stock.view_picking_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='use_create_lots']" position="after">
+                <field name="pharmadus_quality_validation_hidden" invisible="1"/>
+            </xpath>
+            <xpath expr="//header/button[@name='button_validate'][hasclass('oe_highlight')]" position="attributes">
+                <attribute name="invisible">state in ('draft', 'confirmed', 'done', 'cancel') or pharmadus_quality_validation_hidden</attribute>
+            </xpath>
+            <xpath expr="//header/button[@name='button_validate'][hasclass('o_btn_validate')]" position="attributes">
+                <attribute name="invisible">state in ('waiting', 'assigned', 'done', 'cancel') or pharmadus_quality_validation_hidden</attribute>
+            </xpath>
+        </field>
+    </record>
 </odoo>

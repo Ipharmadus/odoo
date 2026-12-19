@@ -1,6 +1,6 @@
 # Models
 
-Generated: `2026-12-19T12:07:14+00:00`
+Generated: `2026-12-19T12:22:46+00:00`
 
 ## pharmadus_base
 
@@ -28,7 +28,7 @@ Generated: `2026-12-19T12:07:14+00:00`
 | StockLot |  | stock.lot | pharmadus.product.packaging.type, stock.picking | pharmadus_base/models/stock_lot.py:19 |
 | StockLotCreationWizard | stock.lot.creation.wizard |  | pharmadus.product.packaging.type, product.product, stock.move, stock.picking | pharmadus_base/models/stock_lot_wizard.py:6 |
 | StockMoveLine |  | stock.move.line | pharmadus.product.packaging.type | pharmadus_base/models/stock_move_line.py:15 |
-| StockPicking |  | stock.picking |  | pharmadus_base/models/stock_picking.py:7 |
+| StockPicking |  | stock.picking |  | pharmadus_base/models/stock_picking.py:11 |
 | StockRoute |  | stock.route |  | pharmadus_base/models/stock_route.py:6 |
 | StockValuationLayer |  | stock.valuation.layer |  | pharmadus_base/models/stock_valuation_layer.py:6 |
 | AccountInvoiceReport |  | account.invoice.report | pharmadus.product.line, pharmadus.product.purchase.line, pharmadus.product.purchase.subline, pharmadus.product.subline, res.partner, res.partner.category | pharmadus_base/report/account_invoice_report.py:7 |

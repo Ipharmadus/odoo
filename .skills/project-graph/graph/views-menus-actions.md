@@ -1,6 +1,6 @@
 # Views, Menus, Actions And Data
 
-Generated: `2026-12-19T12:07:14+00:00`
+Generated: `2026-12-19T12:22:46+00:00`
 
 ## pharmadus_base
 
@@ -27,7 +27,7 @@ Generated: `2026-12-19T12:07:14+00:00`
 | pharmadus_base/views/sale_transfer_views.xml | 4 | ir.actions.act_window, ir.ui.view |
 | pharmadus_base/views/stock_lot_views.xml | 7 | ir.ui.view |
 | pharmadus_base/views/stock_lot_wizard_views.xml | 4 | ir.actions.act_window, ir.ui.view |
-| pharmadus_base/views/stock_picking_views.xml | 1 | ir.ui.view |
+| pharmadus_base/views/stock_picking_views.xml | 2 | ir.ui.view |
 | pharmadus_base/views/stock_route_views.xml | 1 | ir.ui.view |
 
 ### Menus
