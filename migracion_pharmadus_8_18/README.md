@@ -1041,6 +1041,21 @@ Detalles que resuelve el script:
   chips que le falten; si el filtro por defecto ya existe y coincide (dominio, contexto, orden y
   `is_default`) no lo toca.
 
+Desde el 2026-12-19 `create_bookmarks.py` crea también, para `sandra.garcia` y `javier.decastro`,
+dos filtros privados de `stock.quant` sobre la acción `stock.dashboard_open_quants`
+(`/odoo/action-2540`, «Update Quantity»). Ambos agrupan por `location_id` (`context`
+`{'group_by': ['location_id']}`, `sort = []`):
+
+- **Quants** (`is_default = True`): las quants de las mismas tres ubicaciones que el marcador
+  «Quants», con el dominio
+  `["|", ("location_id.location_id", "=", <Control de calidad>), ("location_id", "in", [<Devoluciones de Material>, <Rechazado Calidad>])]`.
+  Los ids de las ubicaciones se resuelven por `complete_name` (en producción 95, 66 y 166).
+- **Ubicaciones internas** (`is_default = False`): todas las quants de ubicaciones internas,
+  `[("location_id.usage", "=", "internal")]`.
+
+Ambos son `ir.filters` privados de cada persona: Sandra ya los tiene creados y el script los
+reconoce sin tocarlos; para Javier se crean en la primera ejecución.
+
 ```bash
 python3 migracion_pharmadus_8_18/scripts/create_bookmarks.py            # simulación
 python3 migracion_pharmadus_8_18/scripts/create_bookmarks.py --write    # creación

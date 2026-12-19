@@ -1,7 +1,6 @@
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 
-"""Crea los marcadores de la web (modulo `bookmark`) y filtros por defecto que
-usa almacen.
+"""Crea los marcadores de la web (modulo `bookmark`) y filtros que usa almacen.
 
 No migra nada de otra base: los marcadores estan definidos aqui, con sus chips
 de busqueda, y se crean tal cual en la base que se indique (por defecto
@@ -33,6 +32,11 @@ ids coincidan.
   - Filtro por defecto "Entregas" del listado de Entregas (/odoo/deliveries,
     accion stock.action_picking_tree_outgoing): salidas confirmadas, en espera
     o asignadas. Para montse.garcia, diego.garcia y soraya.moreno.
+  - Filtros de stock.quant para la accion stock.dashboard_open_quants
+    ("Update Quantity", /odoo/action-2540): "Quants" (por defecto; las mismas
+    tres ubicaciones que el marcador del mismo nombre) y "Ubicaciones internas"
+    (todos los quants de ubicaciones internas), agrupados por ubicacion. Para
+    sandra.garcia y javier.decastro.
 
 Las ubicaciones se buscan por nombre completo en la base de destino, porque sus
 ids no tienen por que coincidir entre bases (en produccion CY01/Rechazado
@@ -133,9 +137,32 @@ FILTRO_ENTREGAS = {
     "is_default": True,
 }
 
-# Filtros por defecto que no dependen de un marcador: se aplican al abrir la
-# accion. `ir.filters` es privado de cada usuario, asi que se crea uno por
-# persona.
+# Filtros de stock.quant para la accion stock.dashboard_open_quants
+# ("Update Quantity", /odoo/action-2540), creados por Sandra el 2026-12-19.
+# "Quants" es el filtro por defecto y usa las mismas tres ubicaciones que el
+# marcador del mismo nombre; los ids se resuelven por complete_name.
+FILTRO_QUANTS = {
+    "name": "Quants",
+    "model": "stock.quant",
+    "action": "stock.dashboard_open_quants",
+    "context": "{'group_by': ['location_id']}",
+    "sort": "[]",
+    "is_default": True,
+}
+
+FILTRO_UBICACIONES_INTERNAS = {
+    "name": "Ubicaciones internas",
+    "model": "stock.quant",
+    "action": "stock.dashboard_open_quants",
+    "domain": '[("location_id.usage", "=", "internal")]',
+    "context": "{'group_by': ['location_id']}",
+    "sort": "[]",
+    "is_default": False,
+}
+
+# Filtros (ir.filters) que no dependen de un chip de un marcador: se aplican
+# al abrir la accion o se guardan en la busqueda. `ir.filters` es privado de
+# cada usuario, asi que se crea uno por persona.
 FILTROS_DEFECTO = [
     {
         "users": [USUARIO_MONTSE, USUARIO_DIEGO, USUARIO_SORAYA],
@@ -144,6 +171,15 @@ FILTROS_DEFECTO = [
     {
         "users": [USUARIO_MONTSE, USUARIO_DIEGO, USUARIO_SORAYA],
         "filter": FILTRO_ENTREGAS,
+    },
+    {
+        "users": [USUARIO_SANDRA, USUARIO_JAVIER],
+        "filter": FILTRO_QUANTS,
+        "domain_builder": "quants",
+    },
+    {
+        "users": [USUARIO_SANDRA, USUARIO_JAVIER],
+        "filter": FILTRO_UBICACIONES_INTERNAS,
     },
 ]
 
@@ -355,6 +391,18 @@ def build_domain(client, campo_padre, campo):
     return json.dumps({"domain": dominio}, ensure_ascii=False)
 
 
+def quants_filter_domain(client):
+    """Dominio de "Quants" para stock.quant con las ubicaciones por nombre."""
+    return (
+        '["|", ("location_id.location_id", "=", {calidad}),'
+        ' ("location_id", "in", [{devoluciones}, {rechazado}])]'
+    ).format(
+        calidad=find_location(client, UBICACION_CALIDAD),
+        devoluciones=find_location(client, UBICACION_DEVOLUCIONES),
+        rechazado=find_location(client, UBICACION_RECHAZADO),
+    )
+
+
 def chip_value(client, chip):
     """Valor con el que el modulo guarda el chip (`search.history.value`)."""
     if chip.get("campo"):
@@ -426,13 +474,13 @@ def ensure_favorite(client, user, marcador, favorito, action_id, write, created)
         )
         if iguales:
             log(
-                "  YA ESTA  filtro por defecto {!r} (id {})".format(
+                "  YA ESTA  filtro {!r} (id {})".format(
                     vals["name"], actual["id"]
                 )
             )
             return actual["id"]
         log(
-            "  {:<9} filtro por defecto {!r} (id {})".format(
+            "  {:<9} filtro {!r} (id {})".format(
                 "ACTUALIZAR" if write else "ACTUALIZARIA", vals["name"], actual["id"]
             )
         )
@@ -448,7 +496,7 @@ def ensure_favorite(client, user, marcador, favorito, action_id, write, created)
         return actual["id"]
 
     log(
-        "  {:<9} filtro por defecto {!r} (modelo {}, accion {})".format(
+        "  {:<9} filtro {!r} (modelo {}, accion {})".format(
             "ESCRIBIR" if write else "ESCRIBIRIA",
             vals["name"],
             vals["model_id"],
@@ -464,12 +512,15 @@ def ensure_favorite(client, user, marcador, favorito, action_id, write, created)
 
 
 def ensure_user_default_filters(client, user, write, created):
-    """Crea los filtros por defecto que no dependen de un marcador."""
+    """Crea los filtros que no dependen de un chip de marcador."""
     login = user["login"]
     for entry in FILTROS_DEFECTO:
         if login not in entry["users"]:
             continue
         filtro = entry["filter"]
+        if entry.get("domain_builder") == "quants":
+            filtro = dict(filtro)
+            filtro["domain"] = quants_filter_domain(client)
         model = client.search_read(
             "ir.model", [("model", "=", filtro["model"])], fields=["id"], limit=1
         )
@@ -759,7 +810,7 @@ def run(argv=None):
     log("\nResumen")
     log("  usuarios: {}".format(", ".join(logins)))
     log(
-        "  creado: {} marcadores, {} filtros por defecto, {} chips".format(
+        "  creado: {} marcadores, {} filtros, {} chips".format(
             sum(len(v["bookmarks"]) for v in creados.values()),
             sum(len(v["filters"]) for v in creados.values()),
             sum(len(v["chips"]) for v in creados.values()),
