@@ -171,6 +171,9 @@ run_step 14b sepa_dd_journals configure_sepa_dd_journals.py
 run_step 14c sepa_dd_modes reassign_sepa_dd_modes.py
 run_step 14d cobro_cli_direction fix_cobro_cli_direction.py
 run_step 14e popular_santander fix_popular_to_santander.py
+# Sandra y Javier: grupo Control de calidad/Responsable (para validar
+# transferencias internas que salen de Control de calidad).
+run_step 14f quality_managers add_quality_control_managers.py --rev quality_control_managers.json
 
 # create_bookmarks usa --target en vez de --config.
 if [ "$WRITE" -eq 1 ]; then

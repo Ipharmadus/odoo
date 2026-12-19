@@ -47,6 +47,10 @@ Utilidades de consola para migrar datos de Pharmadus desde Odoo 8 hacia Odoo 18 
 - `scripts/fix_popular_to_santander.py`: cambia la entidad de la cuenta de empresa 36594 de Popular a
   Santander (mismo IBAN) y lleva los modos 14 y 9 al diario 37; el modo 14 pasa a Confirming AEF y al
   modo 9 se le borra la nota. Simula por defecto y valida IDs, nombres y estado previo.
+- `scripts/add_quality_control_managers.py`: añade a `sandra.garcia` y `javier.decastro` al grupo
+  `quality_control_oca.group_quality_control_manager` («Control de calidad / Responsable»), que es
+  el que puede validar transferencias internas cuya ubicación de origen sea Control de calidad o una
+  hija suya. Simula por defecto, es idempotente y comprueba el alta tras escribir.
 - `scripts/migrate_expedition_sent.py`: copia el contador `sent` de las expediciones del 8
   (`stock.expeditions.sent`) al albarán del 18 (`stock.picking.pharmadus_expedition_sent`),
   emparejando por nombre + compañía. Solo sube el valor, incluye salidas no canceladas (aunque
@@ -145,7 +149,9 @@ migracion_pharmadus_8_18/run_migracion.sh \
   2026-12-17: `14b sepa_dd_journals` (`configure_sepa_dd_journals.py`), `14c sepa_dd_modes`
   (`reassign_sepa_dd_modes.py`), `14d cobro_cli_direction` (`fix_cobro_cli_direction.py`) y
   `14e popular_santander` (`fix_popular_to_santander.py`). Son idempotentes y se ejecutan en
-  ese orden. `migrate_user_signatures.py` no entra en la batería: requiere `odoo shell`.
+  ese orden. El paso `14f quality_managers` añade a Sandra y Javier al grupo
+  `quality_control_oca.group_quality_control_manager` («Control de calidad / Responsable»).
+  `migrate_user_signatures.py` no entra en la batería: requiere `odoo shell`.
 - No se detiene al primer paso con error: continúa para dejar el estado completo y
   termina con código 1 si alguno devolvió `rc != 0`.
 
@@ -1341,6 +1347,28 @@ Resultado de la ejecución del 2026-12-17 en Comunitea: la cuenta 36594 queda en
 del modo 14: `aef_confirming_contract` = `3XO` (el campo AEF «Nº Contrato / Nº Sufijo» lleva el
 mnemónico de Santander; el número de contrato de 18 cifras no cabe junto a él en los 20 caracteres del
 campo), modalidad `1` y tipo `T`; se regeneró el fichero de prueba `PAY0005.txt`.
+
+## Altas en el grupo Control de calidad/Responsable
+
+`scripts/add_quality_control_managers.py` añade a `sandra.garcia@pharmadus.com` (id 16) y
+`javier.decastro@pharmadus.com` (id 263) al grupo
+`quality_control_oca.group_quality_control_manager` («Control de calidad / Responsable»).
+Solo escribe en destino, simula por defecto y es idempotente: únicamente añade el grupo a quien
+no lo tenga y, al final, relee `groups_id` y comprueba `has_group`. El alta es la que permite
+validar las transferencias internas que salen de Control de calidad o de una sububicación suya
+(ver la condición en `pharmadus_base/models/stock_picking.py`).
+
+```bash
+python3 migracion_pharmadus_8_18/scripts/add_quality_control_managers.py \
+  --config migracion_pharmadus_8_18/config.json.comunitea
+python3 migracion_pharmadus_8_18/scripts/add_quality_control_managers.py \
+  --config migracion_pharmadus_8_18/config.json.comunitea --write \
+  --revert-out /home/odoo/revert/quality_control_managers_20261219.json
+```
+
+La reversión guarda los usuarios añadidos; para quitarlos se escribe el grupo con el comando
+`(3, group_id)` en su `groups_id`. El paso `14f quality_managers` de `run_migracion.sh` lo
+ejecuta en la batería completa.
 
 ## Informes heredados que apuntan a un modelo que ya no existe
 
