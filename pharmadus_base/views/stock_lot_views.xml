@@ -109,7 +109,7 @@
                     decoration-info="pharmadus_lot_movement_type == 'entry'"
                     decoration-success="pharmadus_lot_movement_type == 'approved'"
                     decoration-danger="pharmadus_lot_movement_type == 'rejected'"
-                    decoration-primary="pharmadus_lot_movement_type == 'reanalysis'"
+                    decoration-primary="pharmadus_lot_movement_type in ('reanalysis', 'return')"
                     decoration-warning="pharmadus_lot_movement_type == 'production'"
                 />
             </xpath>

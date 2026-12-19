@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-19T12:45:26+00:00",
+  "generated_at": "2026-12-19T12:57:38+00:00",
   "repo_root": "/opt/pharmadus/odoo/custom/src/pharmadus",
   "addons": {
     "pharmadus_base": {
       "path": "pharmadus_base",
       "manifest": {
         "name": "Pharmadus Base",
-        "version": "18.0.1.2.0",
+        "version": "18.0.1.3.0",
         "depends": [
           "base",
           "mail",

@@ -21,6 +21,7 @@ class StockMoveLine(models.Model):
             ("production", "PRODUCCIÓN"),
             ("approved", "APROBADO"),
             ("rejected", "RECHAZADO"),
+            ("return", "DEVOLUCIÓN"),
             ("reanalysis", "REANÁLISIS"),
         ],
         string="Tipo mov.",
@@ -92,6 +93,9 @@ class StockMoveLine(models.Model):
         «Rechazado» como «Rechazado Calidad». Antes solo se contemplaba
         «Rechazado», así que los movimientos a «Rechazado Calidad» se quedaban
         sin etiqueta.
+
+        Los movimientos de una ubicación de rechazo a una de proveedor se
+        etiquetan como «DEVOLUCIÓN».
         """
         location_ids = self._pharmadus_get_lot_detail_location_ids()
         stock_location_id = location_ids.get("stock")
@@ -130,6 +134,8 @@ class StockMoveLine(models.Model):
                 origin in quality_child_ids or origin in stock_child_ids
             ):
                 movement_type = "rejected"
+            elif origin in rejected_ids and line.location_dest_id.usage == "supplier":
+                movement_type = "return"
             elif origin in stock_child_ids and destiny in quality_child_ids:
                 movement_type = "reanalysis"
             else:
