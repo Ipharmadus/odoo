@@ -1,6 +1,6 @@
 # Views, Menus, Actions And Data
 
-Generated: `2026-12-19T12:42:56+00:00`
+Generated: `2026-12-19T12:22:46+00:00`
 
 ## pharmadus_base
 
@@ -12,7 +12,6 @@ Generated: `2026-12-19T12:42:56+00:00`
 | pharmadus_base/data/mail_template_sale_transfer.xml | 3 | ir.actions.report, ir.sequence, mail.template |
 | pharmadus_base/data/pharmadus_product_specification_data.xml | 2 | pharmadus.product.garment |
 | pharmadus_base/data/res_groups_lotes.xml | 1 | res.groups |
-| pharmadus_base/data/stock_menu_groups.xml | 6 | ir.ui.menu |
 | pharmadus_base/data/website_login_backend.xml | 1 | ir.ui.view |
 | pharmadus_base/report/purchase_order_templates.xml | 0 |  |
 | pharmadus_base/report/sale_transfer_report_templates.xml | 0 |  |
