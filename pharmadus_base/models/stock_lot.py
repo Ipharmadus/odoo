@@ -300,6 +300,9 @@ class StockLot(models.Model):
             {
                 "search_default_done": 1,
                 "default_lot_id": self.id,
+                # No activar los filtros favoritos predeterminados del usuario:
+                # ocultarían movimientos de la traza del lote.
+                "search_disable_custom_filters": True,
             }
         )
         action["context"] = action_context
@@ -322,6 +325,10 @@ class StockLot(models.Model):
                 "search_default_done": 1,
                 "default_lot_id": self.id,
                 "pharmadus_show_lot_details": True,
+                # No activar los filtros favoritos predeterminados del usuario
+                # (p. ej. «Movimientos pendientes»): ocultarían los movimientos
+                # hechos del lote. El dominio de esta acción ya limita a done.
+                "search_disable_custom_filters": True,
             }
         )
         action["context"] = action_context

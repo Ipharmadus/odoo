@@ -92,3 +92,17 @@ class TestStockLotReceipts(TransactionCase):
         self.assertEqual(action["type"], "ir.actions.act_window")
         self.assertEqual(action["res_model"], "stock.picking")
         self.assertEqual(action["res_id"], receipt.id)
+
+    def test_lot_move_actions_ignore_custom_default_filters(self):
+        """«Detalles de lote» y «Trazabilidad simple» no aplican favoritos del usuario."""
+        for method_name in (
+            "action_open_pharmadus_lot_details",
+            "action_open_pharmadus_move_history",
+        ):
+            action = getattr(self.lot, method_name)()
+            context = action["context"]
+            self.assertTrue(
+                context.get("search_disable_custom_filters"), method_name
+            )
+            self.assertEqual(context.get("search_default_done"), 1, method_name)
+            self.assertEqual(context.get("default_lot_id"), self.lot.id, method_name)
