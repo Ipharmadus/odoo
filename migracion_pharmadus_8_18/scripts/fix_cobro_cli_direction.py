@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 
-"""Corrige la dirección de los modos de pago «Cobro Cli».
+"""Corrige dirección y órdenes de pago de los modos «Cobro Cli».
 
 Los modos cuyo nombre empieza por «Cobro Cli» son cobros a clientes y deben
 ser entrantes (payment_type=inbound). La migración de SIGI los dejó con el
@@ -9,16 +9,23 @@ método [manual] Manual Payment (outbound) (payment_type=outbound) porque en
 Odoo 8 eran «Manual Bank Transfer» con sale_ok; al pasar a Odoo 18 el tipo de
 pago se deriva del método y quedaron del lado de proveedores.
 
-El script cambia esos modos de `account.payment.mode` al método
-[manual] Manual Payment (inbound), que es el que corresponde a su uso como
-cobros. Incluye los archivados: siguen asignados a documentos históricos y
-deben ser coherentes si se consultan o reactivan.
+Además, el campo `payment_order_ok` («Seleccionable en órdenes de pago») está
+a True en todos los modos heredados. La vista de `account.payment.order`
+muestra los modos con `payment_order_ok=True` y `payment_type` igual al de la
+orden, así que tras corregir la dirección aparecerían todos los «Cobro Cli»
+en las órdenes de cobro. Solo deben ser seleccionables los giros de
+domiciliación SEPA:
 
-No toca los cuatro modos de domiciliación SEPA (ya son inbound) ni los
-«Pago Pro». Comprueba antes de escribir que todos los modos outbound del
-ámbito usan exactamente el método manual outbound y que sus diarios tienen
-habilitado el método manual inbound (la restricción de account_payment_mode
-lo exige). Si algo no cuadra, se detiene sin escribir.
+- Método [manual] Manual Payment (inbound): `payment_order_ok=False`.
+- Método [sepa_direct_debit] SEPA Direct Debit v02: `payment_order_ok=True`.
+- Un modo «Cobro Cli» outbound con manual outbound se pasa a manual inbound y
+  con `payment_order_ok=False`.
+
+Incluye los archivados: siguen asignados a documentos históricos y deben ser
+coherentes si se consultan o reactivan. No toca los «Pago Pro». Antes de
+escribir valida los métodos y, cuando toca cambiar de dirección, que el diario
+tenga habilitado el método manual inbound (la restricción de
+account_payment_mode lo exige). Simula por defecto.
 
     # simulación
     python3 migracion_pharmadus_8_18/scripts/fix_cobro_cli_direction.py \
@@ -49,13 +56,14 @@ LINE_MODEL = "account.payment.method.line"
 
 NAME_PREFIX = "Cobro Cli"
 MANUAL_CODE = "manual"
+SEPA_DIRECT_DEBIT_CODE = "sepa_direct_debit"
 INBOUND = "inbound"
 OUTBOUND = "outbound"
 
 MODE_FIELDS = [
     "id", "name", "active", "payment_type", "payment_method_id",
-    "bank_account_link", "fixed_journal_id", "variable_journal_ids",
-    "company_id",
+    "payment_order_ok", "bank_account_link", "fixed_journal_id",
+    "variable_journal_ids", "company_id",
 ]
 METHOD_FIELDS = ["id", "name", "code", "payment_type", "active"]
 JOURNAL_FIELDS = [
@@ -72,7 +80,8 @@ def log(message):
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(
         description=(
-            "Cambia los modos «Cobro Cli» outbound (manual) a inbound (manual)."
+            "Corrige los modos «Cobro Cli»: dirección a inbound y "
+            "payment_order_ok (False para manuales, True para giros SEPA)."
         )
     )
     parser.add_argument(
@@ -109,9 +118,9 @@ def check_fields(client):
         (
             MODE_MODEL,
             ["name", "active", "payment_type", "payment_method_id",
-             "bank_account_link", "fixed_journal_id", "variable_journal_ids",
-             "company_id"],
-            "Falta el módulo account_payment_mode.",
+             "payment_order_ok", "bank_account_link", "fixed_journal_id",
+             "variable_journal_ids", "company_id"],
+            "Falta el módulo account_payment_mode o account_payment_order.",
         ),
         (
             METHOD_MODEL,
@@ -176,6 +185,20 @@ def read_cobro_modes(client):
     )
 
 
+def read_method_map(client, modes):
+    ids = sorted(
+        {
+            mode["payment_method_id"][0]
+            for mode in modes
+            if mode.get("payment_method_id")
+        }
+    )
+    if not ids:
+        return {}
+    rows = client.read(METHOD_MODEL, ids, fields=METHOD_FIELDS)
+    return {row["id"]: row for row in rows}
+
+
 def inbound_method_ids_by_journal(client, journals):
     """Devuelve {journal_id: {payment_method_id, ...}} con las líneas entrantes."""
     line_ids = []
@@ -193,13 +216,60 @@ def inbound_method_ids_by_journal(client, journals):
     return result
 
 
+def validate_manual_journals(mode, target_method, journal_map, enabled):
+    errors = []
+    link = mode.get("bank_account_link")
+    if link == "fixed":
+        fixed = mode.get("fixed_journal_id")
+        journal_ids = [fixed[0]] if fixed else []
+    elif link == "variable":
+        journal_ids = list(mode.get("variable_journal_ids") or [])
+    else:
+        return [
+            "Modo {} ({!r}) con bank_account_link inesperado: {}.".format(
+                mode["id"], mode["name"], link
+            )
+        ]
+    if not journal_ids:
+        return [
+            "Modo {} ({!r}) sin diario fijo/variable.".format(
+                mode["id"], mode["name"]
+            )
+        ]
+    for journal_id in journal_ids:
+        journal = journal_map.get(journal_id)
+        if not journal:
+            errors.append(
+                "Modo {} ({!r}): no existe el diario {}.".format(
+                    mode["id"], mode["name"], journal_id
+                )
+            )
+            continue
+        if mode["company_id"] != journal["company_id"]:
+            errors.append(
+                "Modo {} ({!r}): el diario {} es de otra compañía.".format(
+                    mode["id"], mode["name"], journal_id
+                )
+            )
+        if target_method["id"] not in enabled.get(journal_id, set()):
+            errors.append(
+                "Modo {} ({!r}): el diario {} ({!r}) no tiene habilitado el "
+                "método manual inbound {}.".format(
+                    mode["id"], mode["name"], journal_id, journal["name"],
+                    target_method["id"],
+                )
+            )
+    return errors
+
+
 def build_plan(client, modes, source_method, target_method):
     """Valida y devuelve (pending, already, errors)."""
     pending = []
     already = []
     errors = []
+    method_map = read_method_map(client, modes)
 
-    # Diarios usados por los modos que hay que cambiar.
+    # Los diarios solo hacen falta para los modos que cambian de dirección.
     journal_ids = set()
     for mode in modes:
         if mode["payment_type"] != OUTBOUND:
@@ -214,104 +284,128 @@ def build_plan(client, modes, source_method, target_method):
     enabled = inbound_method_ids_by_journal(client, journals)
 
     for mode in modes:
-        if mode["payment_type"] == INBOUND:
-            already.append(mode)
+        method = method_map.get(
+            mode["payment_method_id"][0] if mode.get("payment_method_id") else None
+        )
+        if not method:
+            errors.append(
+                "Modo {} ({!r}): no se pudo leer el método {}.".format(
+                    mode["id"], mode["name"], mode.get("payment_method_id")
+                )
+            )
             continue
-        if mode["payment_type"] != OUTBOUND:
+
+        if mode["payment_type"] == OUTBOUND:
+            if mode["payment_method_id"][0] != source_method["id"]:
+                errors.append(
+                    "Modo {} ({!r}) en outbound usa {!r}, no el método manual "
+                    "outbound {}.".format(
+                        mode["id"], mode["name"], mode["payment_method_id"][1],
+                        source_method["id"],
+                    )
+                )
+                continue
+            journal_errors = validate_manual_journals(
+                mode, target_method, journal_map, enabled
+            )
+            if journal_errors:
+                errors.extend(journal_errors)
+                continue
+            pending.append(
+                {
+                    "mode": mode,
+                    "changes": {
+                        "payment_method_id": target_method["id"],
+                        "payment_order_ok": False,
+                    },
+                    "labels": [
+                        "método -> manual inbound",
+                        "payment_order_ok -> False",
+                    ],
+                }
+            )
+            continue
+
+        if mode["payment_type"] != INBOUND:
             errors.append(
                 "Modo {} ({!r}) con payment_type inesperado: {}.".format(
                     mode["id"], mode["name"], mode["payment_type"]
                 )
             )
             continue
-        method = mode.get("payment_method_id")
-        if not method or method[0] != source_method["id"]:
-            errors.append(
-                "Modo {} ({!r}) usa {!r}, no el método manual outbound {}.".format(
-                    mode["id"], mode["name"], method[1] if method else None,
-                    source_method["id"],
-                )
-            )
-            continue
 
-        if mode.get("bank_account_link") == "fixed":
-            journal_ids_for_mode = [mode.get("fixed_journal_id") and mode["fixed_journal_id"][0]]
-        elif mode.get("bank_account_link") == "variable":
-            journal_ids_for_mode = list(mode.get("variable_journal_ids") or [])
+        if method["code"] == MANUAL_CODE:
+            if mode["payment_order_ok"]:
+                pending.append(
+                    {
+                        "mode": mode,
+                        "changes": {"payment_order_ok": False},
+                        "labels": ["payment_order_ok -> False"],
+                    }
+                )
+            else:
+                already.append(mode)
+        elif method["code"] == SEPA_DIRECT_DEBIT_CODE:
+            if not mode["payment_order_ok"]:
+                pending.append(
+                    {
+                        "mode": mode,
+                        "changes": {"payment_order_ok": True},
+                        "labels": ["payment_order_ok -> True"],
+                    }
+                )
+            else:
+                already.append(mode)
         else:
             errors.append(
-                "Modo {} ({!r}) con bank_account_link inesperado: {}.".format(
-                    mode["id"], mode["name"], mode.get("bank_account_link")
+                "Modo {} ({!r}) entrante con método inesperado: {} ({}).".format(
+                    mode["id"], mode["name"], method["code"], method["id"]
                 )
             )
-            continue
-        if not journal_ids_for_mode or not all(journal_ids_for_mode):
-            errors.append(
-                "Modo {} ({!r}) sin diario fijo/variable.".format(
-                    mode["id"], mode["name"]
-                )
-            )
-            continue
-        for journal_id in journal_ids_for_mode:
-            journal = journal_map.get(journal_id)
-            if not journal:
-                errors.append(
-                    "Modo {} ({!r}): no existe el diario {}.".format(
-                        mode["id"], mode["name"], journal_id
-                    )
-                )
-                continue
-            if mode["company_id"] != journal["company_id"]:
-                errors.append(
-                    "Modo {} ({!r}): el diario {} es de otra compañía.".format(
-                        mode["id"], mode["name"], journal_id
-                    )
-                )
-            if target_method["id"] not in enabled.get(journal_id, set()):
-                errors.append(
-                    "Modo {} ({!r}): el diario {} ({!r}) no tiene habilitado el "
-                    "método manual inbound {}.".format(
-                        mode["id"], mode["name"], journal_id, journal["name"],
-                        target_method["id"],
-                    )
-                )
-        pending.append(mode)
 
     return pending, already, errors
 
 
 def print_plan(pending, already, write):
     log(
-        "  {:>4}  {:<7} {:<44} {}".format("id", "activo", "nombre", "acción")
+        "  {:>4}  {:<7} {:<44} {:<10} {}".format(
+            "id", "activo", "nombre", "order_ok", "acción"
+        )
     )
-    log("  " + "-" * 76)
-    for mode in pending:
+    log("  " + "-" * 96)
+    for plan in pending:
+        mode = plan["mode"]
         log(
-            "  {:>4}  {:<7} {:<44} {}".format(
+            "  {:>4}  {:<7} {:<44} {:<10} {}".format(
                 mode["id"],
                 "si" if mode["active"] else "no",
                 mode["name"][:44],
-                "CAMBIAR a manual inbound" if write else "cambiaría a manual inbound",
+                "si" if mode["payment_order_ok"] else "no",
+                ("CAMBIAR: " if write else "cambiaría: ") + "; ".join(plan["labels"]),
             )
         )
     if already:
-        log("  ({} modos ya son entrantes y no se tocan)".format(len(already)))
+        log(
+            "  ({} modos ya son entrantes y tienen payment_order_ok correcto; "
+            "no se tocan)".format(len(already))
+        )
 
 
-def verify_modes(modes_after, target_method, pending_ids):
+def verify_modes(modes_after, method_map):
     wrong = []
     for mode in modes_after:
-        if mode["payment_type"] != INBOUND:
-            wrong.append(mode)
+        method = method_map.get(
+            mode["payment_method_id"][0] if mode.get("payment_method_id") else None
+        )
+        if not method or mode["payment_type"] != INBOUND:
+            wrong.append((mode, method))
             continue
-        if (
-            mode["id"] in pending_ids
-            and (
-                not mode.get("payment_method_id")
-                or mode["payment_method_id"][0] != target_method["id"]
-            )
-        ):
-            wrong.append(mode)
+        if method["code"] == MANUAL_CODE and mode["payment_order_ok"]:
+            wrong.append((mode, method))
+        elif method["code"] == SEPA_DIRECT_DEBIT_CODE and not mode["payment_order_ok"]:
+            wrong.append((mode, method))
+        elif method["code"] not in (MANUAL_CODE, SEPA_DIRECT_DEBIT_CODE):
+            wrong.append((mode, method))
     return wrong
 
 
@@ -326,17 +420,16 @@ def run(argv=None):
     source_method = resolve_manual_method(client, OUTBOUND)
     target_method = resolve_manual_method(client, INBOUND)
     log(
-        "Método origen:  {} | {} | {} | {}".format(
-            source_method["id"], source_method["name"], source_method["code"],
-            source_method["payment_type"],
+        "Método manual outbound: {} | {} | {}".format(
+            source_method["id"], source_method["name"], source_method["code"]
         )
     )
     log(
-        "Método destino: {} | {} | {} | {}".format(
-            target_method["id"], target_method["name"], target_method["code"],
-            target_method["payment_type"],
+        "Método manual inbound:  {} | {} | {}".format(
+            target_method["id"], target_method["name"], target_method["code"]
         )
     )
+    log("Órdenes de pago: manual inbound -> payment_order_ok=False; SEPA DD -> payment_order_ok=True")
 
     modes = read_cobro_modes(client)
     if not modes:
@@ -347,7 +440,7 @@ def run(argv=None):
     )
     log("")
     log(
-        "Modos {!r}: {} ({} activos, {} archivados); {} ya entrantes, {} outbound manual.".format(
+        "Modos {!r}: {} ({} activos, {} archivados); {} ya correctos, {} con cambios.".format(
             NAME_PREFIX,
             len(modes),
             sum(1 for mode in modes if mode["active"]),
@@ -362,7 +455,10 @@ def run(argv=None):
             log("  - {}".format(error))
         return 1
     if not pending:
-        log("Nada que hacer: todos los modos del ámbito ya son entrantes con el método manual.")
+        log(
+            "Nada que hacer: todos los modos del ámbito ya son entrantes y "
+            "tienen payment_order_ok correcto."
+        )
         return 0
 
     print_plan(pending, already, args.write)
@@ -371,31 +467,34 @@ def run(argv=None):
         log("Simulación: repite con --write para cambiar {} modos.".format(len(pending)))
         return 0
 
-    log("Cambiando {} modos a manual inbound...".format(len(pending)))
+    log("Actualizando {} modos...".format(len(pending)))
     errors = []
-    for mode in pending:
+    for plan in pending:
+        mode = plan["mode"]
         try:
-            client.write(
-                MODE_MODEL, [mode["id"]], {"payment_method_id": target_method["id"]}
-            )
+            client.write(MODE_MODEL, [mode["id"]], plan["changes"])
         except xmlrpc.client.Fault as exc:
             message = (exc.faultString or "").strip().splitlines()[-1]
             errors.append((mode["id"], message))
             log("  FALLA modo {}: {}".format(mode["id"], message))
         else:
-            log("  CAMBIADO modo {} ({})".format(mode["id"], mode["name"]))
+            log(
+                "  ACTUALIZADO modo {} ({}): {}".format(
+                    mode["id"], mode["name"], "; ".join(plan["labels"])
+                )
+            )
 
     modes_after = read_cobro_modes(client)
-    wrong = verify_modes(modes_after, target_method, {mode["id"] for mode in pending})
+    wrong = verify_modes(modes_after, read_method_map(client, modes_after))
     log("")
     log("Comprobación tras escribir:")
     log("  errores:                 {}".format(len(errors)))
     log("  modos fuera del destino: {}".format(len(wrong)))
-    for mode in wrong:
+    for mode, method in wrong:
         log(
-            "    modo {} ({!r}) payment_type={} method={}".format(
+            "    modo {} ({!r}) payment_type={} order_ok={} metodo={}".format(
                 mode["id"], mode["name"], mode["payment_type"],
-                mode.get("payment_method_id"),
+                mode["payment_order_ok"], method["code"] if method else None,
             )
         )
     return 1 if (errors or wrong) else 0

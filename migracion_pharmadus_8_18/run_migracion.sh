@@ -164,6 +164,14 @@ run_step 12 valued migrate_customer_valued_picking.py
 run_step 13 channels migrate_sale_channels.py --batch
 run_step 14 bank mark_bank_account_required.py
 
+# Ajustes de medios de pago aplicados el 2026-12-17 (idempotentes, en este orden):
+# los diarios aceptan SEPA DD v02, los modos 52/97 usan esos diarios, los
+# «Cobro Cli» manuales quedan entrantes y Popular->Santander / modos 9 y 14.
+run_step 14b sepa_dd_journals configure_sepa_dd_journals.py
+run_step 14c sepa_dd_modes reassign_sepa_dd_modes.py
+run_step 14d cobro_cli_direction fix_cobro_cli_direction.py
+run_step 14e popular_santander fix_popular_to_santander.py
+
 # create_bookmarks usa --target en vez de --config.
 if [ "$WRITE" -eq 1 ]; then
     run 15 bookmarks python3 "$SCRIPTS/create_bookmarks.py" --target "$CONFIG" --write --revert-out "$REV/bookmarks.json"

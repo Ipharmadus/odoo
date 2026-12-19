@@ -39,9 +39,13 @@ Utilidades de consola para migrar datos de Pharmadus desde Odoo 8 hacia Odoo 18 
 - `scripts/reassign_sepa_dd_modes.py`: lleva el modo 52 («Cobro Cli - Giro SEPA Abanca») del diario
   102 al 211, y el modo 97 («Cobro Cli - Giro SEPA Credito Santander») del diario 88 al 37; valida
   IDs y nombres, simula por defecto y es idempotente.
-- `scripts/fix_cobro_cli_direction.py`: pasa a `Manual Payment (inbound)` los modos «Cobro Cli» que
-  siguen en `outbound` con el método manual (archivados incluidos). Valida el método y los diarios,
-  simula por defecto y es idempotente.
+- `scripts/fix_cobro_cli_direction.py`: corrige los modos «Cobro Cli»: pasa a `Manual Payment
+  (inbound)` los que siguen en `outbound` con el método manual y ajusta `payment_order_ok` (False
+  para los manuales, True para los giros SEPA Direct Debit); archivados incluidos, simula por defecto
+  y es idempotente.
+- `scripts/fix_popular_to_santander.py`: cambia la entidad de la cuenta de empresa 36594 de Popular a
+  Santander (mismo IBAN) y lleva los modos 14 y 9 al diario 37; el modo 14 pasa a Confirming AEF y al
+  modo 9 se le borra la nota. Simula por defecto y valida IDs, nombres y estado previo.
 - `scripts/migrate_expedition_sent.py`: copia el contador `sent` de las expediciones del 8
   (`stock.expeditions.sent`) al albarán del 18 (`stock.picking.pharmadus_expedition_sent`),
   emparejando por nombre + compañía. Solo sube el valor, incluye salidas no canceladas (aunque
@@ -136,6 +140,11 @@ migracion_pharmadus_8_18/run_migracion.sh \
   `<run-dir>/<sim|write>/`; las reversiones van a `<run-dir>/revert/`.
 - El paso `06 expiry` pasa siempre `--sugerencias todas`, que además es el valor por
   defecto del script.
+- Incluye, tras la fase bancaria (`14`), los ajustes de medios de pago aplicados el
+  2026-12-17: `14b sepa_dd_journals` (`configure_sepa_dd_journals.py`), `14c sepa_dd_modes`
+  (`reassign_sepa_dd_modes.py`), `14d cobro_cli_direction` (`fix_cobro_cli_direction.py`) y
+  `14e popular_santander` (`fix_popular_to_santander.py`). Son idempotentes y se ejecutan en
+  ese orden. `migrate_user_signatures.py` no entra en la batería: requiere `odoo shell`.
 - No se detiene al primer paso con error: continúa para dejar el estado completo y
   termina con código 1 si alguno devolvió `rc != 0`.
 
@@ -1231,23 +1240,29 @@ Resultado de la ejecución del 2026-12-17 en Comunitea: los modos 52 y 97 quedan
 diarios 211 y 37 respectivamente; la comprobación posterior no dio errores y la simulación
 siguiente ya no tiene cambios pendientes.
 
-## Dirección de los modos de pago «Cobro Cli»
+## Dirección y órdenes de pago de los modos «Cobro Cli»
 
 `scripts/fix_cobro_cli_direction.py` corrige los modos `account.payment.mode` cuyo nombre empieza
-por «Cobro Cli» y siguen con `payment_type = outbound` y método `[manual] Manual Payment (outbound)`.
-Los pasa a `[manual] Manual Payment (inbound)`. `payment_type` es un campo relacionado con el método,
-así que pasa a `inbound`; no se tocan el resto de campos del modo. Incluye los archivados: siguen
-asignados a documentos históricos y deben ser coherentes si se consultan o reactivan. No toca los
-cuatro modos de domiciliación SEPA (ya son inbound) ni los «Pago Pro».
+por «Cobro Cli»:
 
-- Antes de escribir exige que todos los modos outbound del ámbito usen exactamente el método manual
-  outbound, que su diario (fijo o variable) exista, sea de la misma compañía y tenga habilitado el
-  método manual inbound; si algo no cuadra, se detiene.
-- Idempotente; simula por defecto y, al escribir, relee todos los modos «Cobro Cli» para comprobar
-  que quedan entrantes.
-- Solo corrige la definición de los modos, no reasigna documentos históricos: los pedidos y facturas
-  de compra antiguos que venían usando modos «Cobro Cli» (sobre todo el modo 9) hay que revisarlos
-  aparte si se quiere coherencia total.
+- Los que siguen con `payment_type = outbound` y método `[manual] Manual Payment (outbound)` pasan a
+  `[manual] Manual Payment (inbound)`. `payment_type` es un campo relacionado con el método.
+- Ajusta **`payment_order_ok`**: a `False` en los «Cobro Cli» con método manual inbound y a `True`
+  en los giros de domiciliación SEPA (`sepa_direct_debit`). El desplegable de órdenes de cobro usa
+  `[('payment_order_ok', '=', True), ('payment_type', '=', 'inbound')]`, así que solo deben quedar
+  seleccionables los cuatro giros SEPA.
+- Incluye los archivados (siguen asignados a documentos históricos y deben ser coherentes si se
+  consultan o reactivan). No toca los «Pago Pro» ni cambia el método de los giros SEPA.
+
+Antes de escribir exige que todos los modos outbound del ámbito usen exactamente el método manual
+outbound, que su diario (fijo o variable) exista, sea de la misma compañía y tenga habilitado el
+método manual inbound; si algo no cuadra, se detiene. Idempotente; simula por defecto y, al
+escribir, relee todos los modos «Cobro Cli» para comprobar tanto la dirección como
+`payment_order_ok`.
+
+Solo corrige la definición de los modos, no reasigna documentos históricos: los pedidos y facturas
+de compra antiguos que venían usando modos «Cobro Cli» (sobre todo el modo 9) hay que revisarlos
+aparte si se quiere coherencia total.
 
 ```bash
 # simulación
@@ -1259,8 +1274,47 @@ python3 migracion_pharmadus_8_18/scripts/fix_cobro_cli_direction.py \
 ```
 
 Resultado de la ejecución del 2026-12-17 en Comunitea: los **26 modos outbound manual** (24 activos
-y 2 archivados) pasaron a `Manual Payment (inbound)`. Quedan los **30 modos «Cobro Cli» entrantes**
-(4 SEPA Direct Debit + 26 manual inbound); la simulación posterior ya no tiene nada pendiente.
+y 2 archivados) pasaron a `Manual Payment (inbound)`; los **30 modos «Cobro Cli»** quedan entrantes
+(4 SEPA Direct Debit + 26 manual inbound). Además se dejó `payment_order_ok=True` solo en los cuatro
+giros SEPA (52, 84, 92 y 97) y `False` en los otros 26, con lo que el desplegable de órdenes de
+cobro queda únicamente con esos cuatro giros. La simulación posterior ya no tiene nada pendiente.
+
+## Paso de Popular a Santander, modos 9 y 14 y Confirming AEF
+
+`scripts/fix_popular_to_santander.py` recoge el resto de correcciones relacionadas con la
+desaparición de Banco Popular:
+
+- **Cuenta bancaria 36594** (`ES79 0075 0197 4305 0017 3453`): pasa el banco de 248
+  `POPULAR ESPAÑOL` a 57 `SANTANDER`. No toca el IBAN ni el número de cuenta; `bank_name` y
+  `bank_bic` son relacionadas y el diario 88 se actualiza desde la cuenta. No renombra el banco 248
+  (está compartido por muchas cuentas de terceros).
+- **Modo 14** `Pago Pro - Confirming Credito Santander`: diario 88 → 37 (`SANTANDER - 08 9356`) y
+  método 17 (`conf_popular`, huérfano) → 19 (`[confirming_aef] Confirming AEF`).
+- **Modo 9** `Cobro Cli - Transferencia Credito Santander`: diario 88 → 37 y se le borra la nota.
+
+Valida IDs y nombres de cuenta, diarios, métodos y modos, que el estado de partida sea el esperado
+(88 / método 17 / banco 248) y que el diario 37 tenga habilitados Confirming AEF en salida y Manual
+Payment en entrada (lo exige la restricción de `account_payment_mode`). Simula por defecto y, al
+escribir, vuelve a leerlo todo. Avisa de que el modo 14 queda con Confirming AEF pero sin contrato
+AEF (`aef_confirming_contract`) ni modalidad (`aef_confirming_modality`); son datos que hay que poner
+con el banco antes de generar ficheros. La otra cuenta de empresa que sigue en `POPULAR ESPAÑOL`
+(25089, diario 42 `POPULAR - 13 0600_no usar`) no se toca: no es la del diario 88.
+
+```bash
+# simulación
+python3 migracion_pharmadus_8_18/scripts/fix_popular_to_santander.py \
+  --config migracion_pharmadus_8_18/config.json.comunitea
+# escritura
+python3 migracion_pharmadus_8_18/scripts/fix_popular_to_santander.py \
+  --config migracion_pharmadus_8_18/config.json.comunitea --write
+```
+
+Resultado de la ejecución del 2026-12-17 en Comunitea: la cuenta 36594 queda en el banco 57
+`SANTANDER` sin cambiar el IBAN; el modo 14 pasa al diario 37 con Confirming AEF y el modo 9 al diario
+37 sin nota. La simulación posterior ya no tiene cambios pendientes. Después se cargaron los datos AEF
+del modo 14: `aef_confirming_contract` = `3XO` (el campo AEF «Nº Contrato / Nº Sufijo» lleva el
+mnemónico de Santander; el número de contrato de 18 cifras no cabe junto a él en los 20 caracteres del
+campo), modalidad `1` y tipo `T`; se regeneró el fichero de prueba `PAY0005.txt`.
 
 ## Informes heredados que apuntan a un modelo que ya no existe
 
