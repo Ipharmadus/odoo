@@ -7,13 +7,6 @@ de busqueda, y se crean tal cual en la base que se indique (por defecto
 produccion). Asi no depende de que devel tenga esos marcadores ni de que sus
 ids coincidan.
 
-  - Quants: stock.quant, accion stock.dashboard_open_quants, con filtro por
-    ubicacion (control de calidad, devoluciones y rechazado) y agrupado por
-    ubicacion. Para sandra.garcia y javier.decastro.
-  - Movimientos pendientes: stock.move.line, accion stock.stock_move_line_action,
-    menu stock.menu_stock_root, con filtro "Pendiente", agrupado por ubicacion y
-    el mismo filtro de ubicaciones sobre la ubicacion de origen. Para
-    sandra.garcia y javier.decastro.
   - Expediciones pendientes: stock.picking, accion
     stock.action_picking_tree_outgoing (Operaciones de almacen > Entregas), con
     un unico chip de tipo "favorite" que aplica el filtro (ir.filters)
@@ -33,10 +26,10 @@ ids coincidan.
     accion stock.action_picking_tree_outgoing): salidas confirmadas, en espera
     o asignadas. Para montse.garcia, diego.garcia y soraya.moreno.
   - Filtros de stock.quant para la accion stock.dashboard_open_quants
-    ("Update Quantity", /odoo/action-2540): "Quants" (por defecto; las mismas
-    tres ubicaciones que el marcador del mismo nombre) y "Ubicaciones internas"
-    (todos los quants de ubicaciones internas), agrupados por ubicacion. Para
-    sandra.garcia y javier.decastro.
+    ("Update Quantity", /odoo/action-2540): "Quants" (por defecto; las
+    ubicaciones Control de calidad, Devoluciones de Material y Rechazado
+    Calidad) y "Ubicaciones internas" (todos los quants de ubicaciones
+    internas), agrupados por ubicacion. Para sandra.garcia y javier.decastro.
   - Filtro guardado "Movimientos pendientes" de stock.move.line para la accion
     stock.stock_move_line_action ("Moves History", /odoo/action-2338): el
     mismo filtro de ubicaciones sobre picking_location_id y los estados que no
@@ -144,8 +137,8 @@ FILTRO_ENTREGAS = {
 
 # Filtros de stock.quant para la accion stock.dashboard_open_quants
 # ("Update Quantity", /odoo/action-2540), creados por Sandra el 2026-12-19.
-# "Quants" es el filtro por defecto y usa las mismas tres ubicaciones que el
-# marcador del mismo nombre; los ids se resuelven por complete_name.
+# "Quants" es el filtro por defecto y usa las tres ubicaciones de control,
+# devoluciones y rechazado; los ids se resuelven por complete_name.
 FILTRO_QUANTS = {
     "name": "Quants",
     "model": "stock.quant",
@@ -209,70 +202,6 @@ FILTROS_DEFECTO = [
 # acciones distintas (Entregas y Expediciones) y cada una usa la suya.
 MARCARDORES = [
     {
-        "name": "Quants",
-        "users": [USUARIO_SANDRA, USUARIO_JAVIER],
-        "model": "stock.quant",
-        "view_type": "list",
-        "action": "stock.dashboard_open_quants",
-        "search_view": "stock.quant_search_view",
-        "menu": False,
-        "chips": [
-            {
-                "type": "filter",
-                "name": False,
-                "custom": True,
-                "description": (
-                    "Ubicación ➔ Ubicación padre = CY01/Control de calidad o "
-                    "Ubicación está en ( CY01/Devoluciones de Material , "
-                    "CY01/Rechazado Calidad )"
-                ),
-                "campo_padre": "location_id.location_id",
-                "campo": "location_id",
-            },
-            {
-                "type": "groupBy",
-                "name": "location_id",
-                "custom": False,
-                "description": "Ubicación",
-            },
-        ],
-    },
-    {
-        "name": "Movimientos pendientes",
-        "users": [USUARIO_SANDRA, USUARIO_JAVIER],
-        "model": "stock.move.line",
-        "view_type": "list",
-        "action": "stock.stock_move_line_action",
-        "search_view": "stock.stock_move_line_view_search",
-        "menu": "stock.menu_stock_root",
-        "chips": [
-            {
-                "type": "filter",
-                "name": "todo",
-                "custom": False,
-                "description": "Pendiente",
-            },
-            {
-                "type": "groupBy",
-                "name": "location_id",
-                "custom": False,
-                "description": "Ubicación",
-            },
-            {
-                "type": "filter",
-                "name": False,
-                "custom": True,
-                "description": (
-                    "Ubicación de origen ➔ Ubicación padre = CY01/Control de "
-                    "calidad o Ubicación de origen está en ( CY01/Devoluciones "
-                    "de Material , CY01/Rechazado Calidad )"
-                ),
-                "campo_padre": "picking_location_id.location_id",
-                "campo": "picking_location_id",
-            },
-        ],
-    },
-    {
         "name": "Expediciones pendientes",
         "users": [USUARIO_MONTSE, USUARIO_DIEGO, USUARIO_SORAYA],
         "model": "stock.picking",
@@ -331,8 +260,8 @@ def empty_created():
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(
         description=(
-            "Crea los marcadores de almacen (Quants, Movimientos, Expediciones "
-            "pendientes y Hoja Transportista)."
+            "Crea los marcadores de almacen (Expediciones pendientes y Hoja "
+            "Transportista) y los filtros de usuario definidos en el script."
         )
     )
     parser.add_argument(
@@ -346,10 +275,12 @@ def parse_args(argv=None):
         default=[],
         help=(
             "Login al que limitar la pasada; se puede repetir. Sin esta opcion se "
-            "crean todos los marcadores para los usuarios fijados en el script."
+            "procesan todos los usuarios fijados en el script (marcadores y filtros)."
         ),
     )
-    parser.add_argument("--write", action="store_true", help="Escribe los marcadores.")
+    parser.add_argument(
+        "--write", action="store_true", help="Escribe los marcadores y filtros."
+    )
     parser.add_argument(
         "--revert-out",
         default="",
@@ -788,7 +719,7 @@ def create_bookmarks(client, login, write, created):
     marcadores = [m for m in MARCARDORES if login in m["users"]]
     log("\n{} (id {})".format(login, user["id"]))
     if not marcadores:
-        log("  nada definido para este usuario")
+        log("  sin marcadores definidos; se procesan solo los filtros")
 
     existentes = client.search_read(
         "res.bookmark",
@@ -837,7 +768,10 @@ def run(argv=None):
     log("Destino: {}".format(client.url))
     log("Modo:    {}".format("ESCRITURA" if args.write else "SIMULACION"))
 
-    logins = args.user or sorted({login for m in MARCARDORES for login in m["users"]})
+    logins = args.user or sorted(
+        {login for m in MARCARDORES for login in m["users"]}
+        | {login for entry in FILTROS_DEFECTO for login in entry["users"]}
+    )
     creados = {}
     for login in logins:
         created = empty_created()

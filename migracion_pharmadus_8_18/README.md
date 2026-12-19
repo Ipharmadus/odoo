@@ -20,15 +20,16 @@ Utilidades de consola para migrar datos de Pharmadus desde Odoo 8 hacia Odoo 18 
 - `scripts/fix_legacy_crons.py`: repara crones y workflows heredados de la migración (nombres de cron desincronizados, crones obsoletos de `queue_job`, filtros de `sale_automatic_workflow` y código de crones con API antigua).
 - `scripts/propagate_lot_expiry_dates.py`: lleva a los lotes la caducidad configurada en el producto (caducidad y consumo preferente), tratando aparte las fechas marcador de «no caduca».
 - `scripts/fill_receipt_lot_names.py`: rellena el nombre de lote sugerido (`lot_name`) en las líneas de recepciones abiertas importadas de Odoo 8, con la secuencia de lote del producto. Simula por defecto y con `--write` guarda la reversión.
-- `scripts/create_bookmarks.py`: crea los marcadores del módulo `bookmark` («Quants» y
-  «Movimientos pendientes» para `sandra.garcia` y `javier.decastro`; «Expediciones pendientes»,
-  con su chip del filtro «Expediciones pendientes», y «Hoja Transportista», con el filtro «No
-  enviadas» y agrupación por día y transportista de Operaciones de almacén > Expediciones, para
-  `montse.garcia`, `diego.garcia` y `soraya.moreno`), con sus chips de búsqueda ya resueltas.
-  También crea para esas tres personas el filtro por defecto «Por defecto» del Resumen de inventario
-  (`/odoo/inventory`), que deja solo las tarjetas «Consumo para uso interno», «Devoluciones de
-  Material» y «Descuadres de Inventario», y el filtro por defecto «Entregas» del listado de
-  Entregas (`/odoo/deliveries`), que deja las salidas confirmadas, en espera o asignadas.
+- `scripts/create_bookmarks.py`: crea los marcadores del módulo `bookmark` («Expediciones
+  pendientes», con su chip del filtro «Expediciones pendientes», y «Hoja Transportista», con el
+  filtro «No enviadas» y agrupación por día y transportista de Operaciones de almacén >
+  Expediciones, para `montse.garcia`, `diego.garcia` y `soraya.moreno`), con sus chips de
+  búsqueda ya resueltos. También crea filtros `ir.filters`: para esas tres personas «Por defecto»
+  del Resumen de inventario (`/odoo/inventory`) y «Entregas» del listado de Entregas
+  (`/odoo/deliveries`); y para `sandra.garcia` y `javier.decastro` los filtros «Quants» y
+  «Ubicaciones internas» de `stock.quant` (`/odoo/action-2540`) y «Movimientos pendientes» de
+  `stock.move.line` (`/odoo/action-2338`). Los marcadores «Quants» y «Movimientos pendientes» se
+  retiraron del script el 2026-12-19.
 - `scripts/mark_bank_account_required.py`: marca la opción «Cuenta bancaria requerida»
   (`account.payment.method.bank_account_required`) en todos los métodos de pago salientes de la base
   de destino, archivados incluidos. No migra nada del origen: es un ajuste de configuración.
@@ -992,15 +993,17 @@ solo los nuevos, creados con el asistente de lotes, los llevan.
 
 ## Marcadores de usuario
 
-`scripts/create_bookmarks.py` **crea** los marcadores del módulo `bookmark` que usa almacén. No los
-migra de otra base: los marcadores están definidos en el propio script, con sus chips de búsqueda, y
-se crean tal cual en la base indicada (por defecto producción), así que no depende de que devel los
-tenga ni de que sus ids coincidan.
+`scripts/create_bookmarks.py` **crea** los marcadores del módulo `bookmark` que usa almacén y los
+filtros `ir.filters` definidos en el script. No los migra de otra base: están definidos en el propio
+script, con sus chips de búsqueda, y se crean tal cual en la base indicada (por defecto producción),
+así que no depende de que devel los tenga ni de que sus ids coincidan.
+
+Los marcadores «Quants» y «Movimientos pendientes» de `sandra.garcia` y `javier.decastro` se
+retiraron del script el 2026-12-19: ahora esos dos menús usan filtros guardados (`ir.filters`),
+descritos más abajo.
 
 | Marcador | Modelo | Acción | Chips | Usuarios |
 | --- | --- | --- | --- | --- |
-| Quants | `stock.quant` | `stock.dashboard_open_quants` | filtro por ubicación + agrupado por ubicación | `sandra.garcia`, `javier.decastro` |
-| Movimientos pendientes | `stock.move.line` | `stock.stock_move_line_action` (menú `stock.menu_stock_root`) | filtro «Pendiente» + agrupado por ubicación + filtro por ubicación de origen | `sandra.garcia`, `javier.decastro` |
 | Expediciones pendientes | `stock.picking` | `stock.action_picking_tree_outgoing` (menú `stock.menu_stock_root`, Operaciones de almacén > Entregas) | chip «favorito» que aplica el filtro `ir.filters` «Expediciones pendientes» (no es el filtro por defecto de Entregas) | `montse.garcia`, `diego.garcia`, `soraya.moreno` |
 | Hoja Transportista | `stock.picking` | `pharmadus_stock_shipping.action_pharmadus_expeditions` (menú `pharmadus_stock_shipping.menu_pharmadus_expeditions`, Operaciones de almacén > Expediciones) | filtro «No enviadas» + agrupado por «Día» (`date_done:day`) y «Transportista» (`carrier_id`) | `montse.garcia`, `diego.garcia`, `soraya.moreno` |
 
@@ -1046,8 +1049,8 @@ dos filtros privados de `stock.quant` sobre la acción `stock.dashboard_open_qua
 (`/odoo/action-2540`, «Update Quantity»). Ambos agrupan por `location_id` (`context`
 `{'group_by': ['location_id']}`, `sort = []`):
 
-- **Quants** (`is_default = True`): las quants de las mismas tres ubicaciones que el marcador
-  «Quants», con el dominio
+- **Quants** (`is_default = True`): las quants de las ubicaciones Control de calidad, Devoluciones
+  de Material y Rechazado Calidad, con el dominio
   `["|", ("location_id.location_id", "=", <Control de calidad>), ("location_id", "in", [<Devoluciones de Material>, <Rechazado Calidad>])]`.
   Los ids de las ubicaciones se resuelven por `complete_name` (en producción 95, 66 y 166).
 - **Ubicaciones internas** (`is_default = False`): todas las quants de ubicaciones internas,
