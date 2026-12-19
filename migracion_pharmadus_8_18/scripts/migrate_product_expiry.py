@@ -8,10 +8,12 @@ seccion "Auditoria de fechas de caducidad"):
 - `use_time > 0` (grupo `activar`): `expiration_time = use_time` y
   `alert_time` = el de SIGI cuando esta entre 0 y `use_time`; si no,
   `use_time // 3 + 60` acotado a `use_time - 1`.
-- `use_time = 0` y `alert_time > 0` (grupo `revisar_solo_alerta`): SIGI solo
-  avisaba, no caducaba, asi que no se toca salvo que se pida expresamente.
-  Cuando se pide: `expiration_time = alert_time` y
-  `alert_time = min(60, max(1, alert_time - 1))`.
+- `use_time = 0` y `alert_time > 0` (grupo `revisar_solo_alerta`):
+  `expiration_time = alert_time` y
+  `alert_time = min(60, max(1, alert_time - 1))`. En SIGI solo avisaba, pero
+  ese aviso es el margen de caducidad del producto, asi que se aplica por
+  defecto (igual que `--sugerencias todas`). Para limitar la migracion al
+  grupo `activar`, usar `--sugerencias activar`.
 - Resto: se omite.
 
 En los productos que se escriben, `use_time` y `removal_time` se ponen a 0 para
@@ -36,7 +38,9 @@ from scripts.odoo_xmlrpc import OdooXmlRpcClient
 GRUPO_ACTIVAR = "activar"
 GRUPO_SOLO_ALERTA = "revisar_solo_alerta"
 GRUPOS_VALIDOS = (GRUPO_ACTIVAR, GRUPO_SOLO_ALERTA)
-GRUPOS_POR_DEFECTO = GRUPO_ACTIVAR
+# El grupo revisar_solo_alerta (use_time=0, alert_time>0) es el margen de
+# caducidad real en SIGI: se aplica siempre salvo que se pida lo contrario.
+GRUPOS_POR_DEFECTO = "todas"
 ALERTA_POR_DEFECTO = 60
 
 SOURCE_FIELDS = [
@@ -103,7 +107,7 @@ def parse_args():
         default=GRUPOS_POR_DEFECTO,
         help=(
             "Grupos de la auditoría que se aplican, separados por comas: "
-            "'activar' (por defecto), 'revisar_solo_alerta' o 'todas'."
+            "'todas' (por defecto), 'activar' o 'revisar_solo_alerta'."
         ),
     )
     parser.add_argument(

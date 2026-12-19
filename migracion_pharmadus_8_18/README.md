@@ -8,7 +8,7 @@ Utilidades de consola para migrar datos de Pharmadus desde Odoo 8 hacia Odoo 18 
 - `scripts/odoo_xmlrpc.py`: cliente XML-RPC reutilizable.
 - `scripts/migrate_product_specifications.py`: primer script para migrar los campos de la pestaña "Especificaciones" de `product.template`.
 - `scripts/migrate_product_extra_categories.py`: pasa las categorías extra de Odoo 8 (`categ_ids`, las ramas bajo `NoContable`) a etiquetas `product.tag` del producto en Odoo 18. Excluye `NoContable`, `Departamento`, `Para_Comisiones`, `Farmacia` y `Horeca`.
-- `scripts/migrate_product_expiry.py`: migra `use_time` de Odoo 8 a `expiration_time` (grupo `activar`), calcula `alert_time` como un tercio de la caducidad más 60 días, reinicia `use_time` y `removal_time` y activa `use_expiration_date`. Los productos que en SIGI solo tenían alerta se dejan intactos salvo `--sugerencias todas`.
+- `scripts/migrate_product_expiry.py`: migra `use_time` de Odoo 8 a `expiration_time` (grupo `activar`), calcula `alert_time` como un tercio de la caducidad más 60 días, reinicia `use_time` y `removal_time` y activa `use_expiration_date`. Por defecto ejecuta `--sugerencias todas`: los productos que en SIGI solo tenían alerta también reciben `expiration_time = alert_time` y `alert_time = 60` (o `alert_time - 1` si es menor).
 - `scripts/migrate_user_signatures.py`: migra firmas de `res.users.signature_moved1` a `res.users.pharmadus_signature_image`.
 - `scripts/migrate_customer_valued_picking.py`: marca `res.partner.valued_picking` en todos los clientes de Odoo 18.
 - `scripts/create_production_lines.py`: crea las líneas de producción de SIGI (modelo `mrp.routing` de Odoo 8) como centros de trabajo de Odoo 18, con su etiqueta.
@@ -216,13 +216,14 @@ python3 migracion_pharmadus_8_18/scripts/migrate_product_specifications.py \
 `scripts/migrate_product_expiry.py` aplica el mismo criterio que la auditoría de fechas (ver
 más abajo) sobre `product.template` de Odoo 18:
 
-- **Grupo `activar`** (`use_time > 0` en Odoo 8, el único caso que se aplica por defecto):
+- **Grupo `activar`** (`use_time > 0` en Odoo 8):
   `expiration_time = use_time`; `alert_time` = el de SIGI si está entre 0 y `use_time`, y si
   no `use_time // 3 + 60`, acotado a `use_time - 1`.
 - **Grupo `revisar_solo_alerta`** (`use_time = 0` y `alert_time > 0`, 345 productos): en SIGI
-  solo avisaban, no caducaban, así que no se tocan salvo con `--sugerencias revisar_solo_alerta`
-  o `--sugerencias todas`; en ese caso `expiration_time = alert_time` y
-  `alert_time = min(60, max(1, alert_time - 1))`.
+  solo avisaban, pero ese aviso es el margen de caducidad real del producto. Se aplican
+  **por defecto** (el script usa `--sugerencias todas`): `expiration_time = alert_time` y
+  `alert_time = min(60, max(1, alert_time - 1))`. Para limitar la pasada al grupo histórico
+  `activar`, hay que pedirlo expresamente con `--sugerencias activar`.
 - El resto de productos se omite: `life_time` y `removal_time` valen 0 en todas las fichas de
   SIGI, y las fechas de sus lotes son autocumplimentadas o el marcador `2999-12-30`.
 - Pone `use_time = 0` y `removal_time = 0` en los productos que escribe, para que `use_date`,
@@ -247,12 +248,14 @@ python3 migracion_pharmadus_8_18/scripts/migrate_product_expiry.py \
   --write
 ```
 
-Aplicar también los que solo tienen alerta:
+Desde el 2026-12-19 el valor por defecto de `--sugerencias` es `todas`, así que la
+escritura normal ya incluye los productos que solo tenían alerta (caso de Mezcla 515 en
+Comunitea). Si se quiere limitar al grupo histórico `activar`:
 
 ```bash
 python3 migracion_pharmadus_8_18/scripts/migrate_product_expiry.py \
   --config migracion_pharmadus_8_18/config.json \
-  --sugerencias todas --write
+  --sugerencias activar --write
 ```
 
 Limitar volumen para pruebas:
@@ -286,7 +289,7 @@ fichas y solo se rellena a mano (y muchos lotes llevan `2999-12-30` como "no cad
 | Situación | `sugerencia` | `expiration_time` | `alert_time` |
 |---|---|---|---|
 | `use_time > 0` | `activar` | `use_time` | `alert_time` de SIGI si es menor que `use_time`; si no, `use_time // 3 + 60` |
-| `use_time = 0` y `alert_time > 0` | `revisar_solo_alerta` | `alert_time` (decisión del negocio) | `min(60, max(1, alert_time - 1))` |
+| `use_time = 0` y `alert_time > 0` | `revisar_solo_alerta` | `alert_time` (margen confirmado; se aplica por defecto) | `min(60, max(1, alert_time - 1))` |
 | `use_time = 0`, `alert_time = 0` y lotes con `life_date` medible | `revisar_por_lotes` | mediana de `life_date - create_date` | `expiration_time // 3 + 60` |
 | `use_time = 0`, `alert_time = 0` y `life_date` no medible (2999, igual a la creación) | `revisar_fecha_atipica` | — | — |
 | `use_time = 0`, `alert_time = 0` y `life_time` o `removal_time` > 0 | `revisar_otros_tiempos` | `life_time` o `removal_time` | `expiration_time // 3 + 60` |
