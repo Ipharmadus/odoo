@@ -5,3 +5,4 @@ from . import test_stock_lot_receipts
 from . import test_report_encoding
 from . import test_stock_picking_quality_validation
 from . import test_stock_lot_movement_type
+from . import test_stock_move_lot_buttons

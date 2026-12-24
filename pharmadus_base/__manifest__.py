@@ -3,7 +3,7 @@
 {
     "name": "Pharmadus Base",
     "summary": "Base module for Pharmadus-specific customizations",
-    "version": "18.0.1.3.0",
+    "version": "18.0.1.4.0",
     "category": "Hidden",
     "website": "https://github.com/Ipharmadus/odoo",
     "author": "Pharmadus Botanicals",
@@ -37,6 +37,7 @@
         "report/purchase_order_templates.xml",
         "report/stock_lot_label_templates.xml",
         "report/stock_picking_report_templates.xml",
+        "views/stock_move_views.xml",
         "views/stock_picking_views.xml",
         "data/pharmadus.product.line.csv",
         "data/pharmadus.product.subline.csv",
