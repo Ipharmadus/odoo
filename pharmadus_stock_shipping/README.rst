@@ -27,10 +27,13 @@ Asistente «Dividir línea»
 =========================
 
 Botón de tijera en las operaciones detalladas: extrae una cantidad a una línea
-nueva (hereda lote, bulto y palet) y descuenta la original. Al cerrar el
-asistente se recarga el movimiento en el sitio (widget JS), así que el usuario
-sigue dentro del popup de detalle; en la pestaña «Detalle» se recarga el
-albarán.
+nueva (hereda bulto y palet) y descuenta la original. En las salidas la línea
+nueva conserva el lote de la original; en las entradas deja de heredarlo y
+recibe el siguiente lote interno de la secuencia del producto. Si el producto
+no tiene secuencia de lote, la línea nueva queda sin lote para que se
+introduzca manualmente. Al cerrar el asistente se recarga el movimiento en el
+sitio (widget JS), así que el usuario sigue dentro del popup de detalle; en la
+pestaña «Detalle» se recarga el albarán.
 
 Antes de dividir se comprueba el **stock físico del lote** en la ubicación de
 origen. El asistente muestra la cantidad de la línea y el stock disponible en

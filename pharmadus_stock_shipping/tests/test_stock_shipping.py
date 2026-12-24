@@ -127,6 +127,53 @@ class TestStockShipping(TransactionCase):
         self.assertEqual(picking.state, "done")
         return picking
 
+    def _create_incoming_lot_line(self, sequence=None):
+        """Albarán de entrada con una línea de un producto por lote."""
+        product = self.env["product.product"].create(
+            {
+                "name": "Producto entrada dividida",
+                "type": "consu",
+                "is_storable": True,
+                "tracking": "lot",
+                "lot_sequence_id": sequence and sequence.id,
+            }
+        )
+        if not sequence:
+            product.product_tmpl_id.lot_sequence_id = False
+        in_type = self.env.ref("stock.picking_type_in")
+        picking = self.env["stock.picking"].create(
+            {
+                "picking_type_id": in_type.id,
+                "location_id": in_type.default_location_src_id.id,
+                "location_dest_id": in_type.default_location_dest_id.id,
+                "partner_id": self.partner.id,
+            }
+        )
+        move = self.env["stock.move"].create(
+            {
+                "name": product.name,
+                "product_id": product.id,
+                "product_uom_qty": 10,
+                "product_uom": product.uom_id.id,
+                "picking_id": picking.id,
+                "location_id": picking.location_id.id,
+                "location_dest_id": picking.location_dest_id.id,
+            }
+        )
+        line = self.env["stock.move.line"].create(
+            {
+                "move_id": move.id,
+                "picking_id": picking.id,
+                "company_id": self.env.company.id,
+                "product_id": product.id,
+                "product_uom_id": product.uom_id.id,
+                "quantity": 10,
+                "location_id": picking.location_id.id,
+                "location_dest_id": picking.location_dest_id.id,
+            }
+        )
+        return picking, line
+
     def test_sscc_numbering_matches_odoo8(self):
         self.picking.name = "CY01\\OUT\\101135"
         self.assertEqual(
@@ -392,11 +439,51 @@ class TestStockShipping(TransactionCase):
         new_line = line._pharmadus_split(5)
         self.assertEqual(line.quantity, 3)
         self.assertEqual(new_line.quantity, 5)
+        # En las salidas se mantiene el comportamiento: hereda el mismo lote.
+        self.assertEqual(new_line.lot_id, lot)
         wizard = self.env["pharmadus.split.line"].create(
             {"line_id": line.id, "quantity": 1}
         )
         self.assertEqual(wizard.available_quantity, 10)
         self.assertEqual(wizard.line_quantity, 3)
+
+    def test_split_line_incoming_new_lot(self):
+        sequence = self.env["ir.sequence"].create(
+            {
+                "name": "Secuencia lotes entrada división",
+                "prefix": "DIV-ENT-",
+                "padding": 4,
+            }
+        )
+        picking, line = self._create_incoming_lot_line(sequence)
+        self.assertEqual(picking.picking_type_code, "incoming")
+        self.assertEqual(line.lot_name, "DIV-ENT-0001")
+        new_line = line._pharmadus_split(4)
+        self.assertEqual(line.quantity, 6)
+        self.assertEqual(new_line.quantity, 4)
+        # La original conserva su lote interno; la nueva recibe el siguiente.
+        self.assertEqual(line.lot_name, "DIV-ENT-0001")
+        self.assertEqual(new_line.lot_name, "DIV-ENT-0002")
+        self.assertNotEqual(new_line.lot_name, line.lot_name)
+        self.assertFalse(new_line.lot_id)
+        # Al validar se crean dos lotes internos distintos, uno por línea.
+        (line | new_line)._create_and_assign_production_lot()
+        self.assertEqual(line.lot_id.name, "DIV-ENT-0001")
+        self.assertEqual(new_line.lot_id.name, "DIV-ENT-0002")
+        self.assertNotEqual(line.lot_id, new_line.lot_id)
+
+    def test_split_line_incoming_without_sequence(self):
+        picking, line = self._create_incoming_lot_line()
+        self.assertEqual(picking.picking_type_code, "incoming")
+        self.assertFalse(line.lot_name)
+        line.lot_name = "LOTE-ENTRADA-ORIGINAL"
+        new_line = line._pharmadus_split(4)
+        # Sin secuencia, la línea nueva no hereda el lote de la original:
+        # queda vacía para que se introduzca un lote interno nuevo.
+        self.assertEqual(line.lot_name, "LOTE-ENTRADA-ORIGINAL")
+        self.assertFalse(new_line.lot_name)
+        self.assertFalse(new_line.lot_id)
+        self.assertEqual(new_line.quantity, 4)
 
     def test_split_wizard_action(self):
         wizard = self.env["pharmadus.split.line"].create(

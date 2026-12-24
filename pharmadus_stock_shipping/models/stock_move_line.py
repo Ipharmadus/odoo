@@ -179,14 +179,20 @@ class StockMoveLine(models.Model):
                         line="%g" % self.quantity,
                     )
                 )
-        new_line = self.copy(
-            {
-                "quantity": quantity,
-                "picked": self.picked,
-                "pharmadus_bulto": self.pharmadus_bulto,
-                "pharmadus_palet": self.pharmadus_palet,
-            }
-        )
+        copy_vals = {
+            "quantity": quantity,
+            "picked": self.picked,
+            "pharmadus_bulto": self.pharmadus_bulto,
+            "pharmadus_palet": self.pharmadus_palet,
+        }
+        picking = self.picking_id or self.move_id.picking_id
+        if picking.picking_type_code == "incoming":
+            # En las entradas la línea nueva representa otro lote interno: no
+            # hereda el lote de la original. Al crearla sin lote, el hook de
+            # pharmadus_base le asigna el siguiente número de la secuencia del
+            # producto; si no tiene secuencia queda vacía para introducirlo.
+            copy_vals.update({"lot_id": False, "lot_name": False})
+        new_line = self.copy(copy_vals)
         self.quantity = self.quantity - quantity
         return new_line
 
