@@ -1,7 +1,7 @@
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 
 from odoo.exceptions import UserError, ValidationError
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import TransactionCase, new_test_user, tagged
 
 
 @tagged("post_install", "-at_install")
@@ -67,11 +67,17 @@ class TestStockShipping(TransactionCase):
                 "product_id": shipping_product.id,
             }
         )
+        cls.validator = new_test_user(
+            cls.env,
+            login="pharmadus_stock_validator",
+            groups="base.group_user,stock.group_stock_user",
+        )
 
-    def _create_done_picking(self, lines):
+    def _create_done_picking(self, lines, validator=None):
         """Crea y valida un albarán de salida con las líneas indicadas.
 
-        ``lines`` es una lista de tuplas ``(cantidad, bulto, palet)``.
+        ``lines`` es una lista de tuplas ``(cantidad, bulto, palet)``. Si se
+        indica ``validator``, la validación se hace con ese usuario.
         """
         total_quantity = sum(line[0] for line in lines)
         self.env["stock.quant"]._update_available_quantity(
@@ -123,6 +129,8 @@ class TestStockShipping(TransactionCase):
                 "number_of_packages": picking._pharmadus_total_packages(),
             }
         )
+        if validator:
+            picking = picking.with_user(validator)
         picking.button_validate()
         self.assertEqual(picking.state, "done")
         return picking
@@ -290,6 +298,75 @@ class TestStockShipping(TransactionCase):
         self.picking.user_id = False
         self.picking.action_pharmadus_assign_to_me()
         self.assertEqual(self.picking.user_id, self.env.user)
+
+    def test_validate_assigns_responsible_incoming_and_internal(self):
+        in_type = self.env.ref("stock.picking_type_in")
+        internal_type = self.env.ref("stock.picking_type_internal")
+        internal_dest = self.env["stock.location"].create(
+            {
+                "name": "Destino prueba responsable",
+                "usage": "internal",
+                "location_id": self.stock_location.id,
+            }
+        )
+        self.env["stock.quant"]._update_available_quantity(
+            self.product, self.stock_location, 5
+        )
+        cases = (
+            (
+                in_type,
+                in_type.default_location_src_id,
+                in_type.default_location_dest_id,
+            ),
+            (internal_type, self.stock_location, internal_dest),
+        )
+        for picking_type, location, location_dest in cases:
+            picking = self.env["stock.picking"].create(
+                {
+                    "picking_type_id": picking_type.id,
+                    "location_id": location.id,
+                    "location_dest_id": location_dest.id,
+                    "partner_id": self.partner.id,
+                }
+            )
+            move = self.env["stock.move"].create(
+                {
+                    "name": self.product.name,
+                    "product_id": self.product.id,
+                    "product_uom_qty": 5,
+                    "product_uom": self.product.uom_id.id,
+                    "picking_id": picking.id,
+                    "location_id": location.id,
+                    "location_dest_id": location_dest.id,
+                }
+            )
+            picking.action_confirm()
+            picking.move_line_ids.unlink()
+            self.env["stock.move.line"].create(
+                {
+                    "move_id": move.id,
+                    "picking_id": picking.id,
+                    "company_id": self.env.company.id,
+                    "product_id": self.product.id,
+                    "product_uom_id": self.product.uom_id.id,
+                    "quantity": 5,
+                    "picked": True,
+                    "location_id": location.id,
+                    "location_dest_id": location_dest.id,
+                }
+            )
+            self.assertNotEqual(picking.user_id, self.validator)
+            picking.with_user(self.validator).button_validate()
+            self.assertEqual(picking.state, "done", picking_type.code)
+            self.assertEqual(
+                picking.user_id, self.validator, picking_type.code
+            )
+
+    def test_validate_assigns_responsible_outgoing(self):
+        picking = self._create_done_picking(
+            [(50, 1, 1)], validator=self.validator
+        )
+        self.assertEqual(picking.user_id, self.validator)
 
     def test_complete_uses_partner_gtin_units(self):
         gtin = self.env["product.gtin14"].create(

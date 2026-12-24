@@ -68,7 +68,9 @@ albarán desbloqueado, porque de ella salen los completos y el resto.
 
 En la cabecera del albarán, el botón **Asignarme albarán** pone el campo
 **Responsable** (`user_id`) al usuario activo. Solo aparece en albaranes ya
-guardados.
+guardados. Además, al validar o transferir cualquier albarán (entrada, salida
+o interno) se pone automáticamente como **Responsable** al usuario que lo
+valida, aunque tuviera otro asignado.
 
 En las **entregas**, el botón **Picking** imprime la hoja que usan los
 empleados para preparar el picking manualmente y luego pasar la configuración

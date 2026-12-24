@@ -341,10 +341,12 @@ class StockPicking(models.Model):
     def _action_done(self):
         res = super()._action_done()
         for picking in self:
-            if (
-                picking.picking_type_code == "outgoing"
-                and picking.state == "done"
-            ):
+            if picking.state != "done":
+                continue
+            # Quien valida o transfiere cualquier albarán queda como
+            # Responsable, igual que al pulsar «Asignarme albarán».
+            picking.user_id = self.env.user
+            if picking.picking_type_code == "outgoing":
                 picking._pharmadus_create_sscc()
         return res
 
