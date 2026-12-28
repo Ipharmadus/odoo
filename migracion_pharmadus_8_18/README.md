@@ -827,6 +827,19 @@ Qué corrige:
   usa `object` o `cr.`, globals de Odoo 8 que ya no existen y que abortan la escritura que las
   dispara (p. ej. al marcar `is_outdated_bom` en una orden de fabricación).
   `--deactivate-legacy-automations` las desactiva; sin ese modificador solo se listan.
+- **Automatización conocida de duración del lote final**: `--repair-known-automations` reescribe la
+  acción hija de «Correción tipo duración del lote final de producción» (`mrp.production`) al ORM de
+  Odoo 18 (`records`, `write`) y le añade la condición de que la MO esté abierta (`state` distinto de
+  `done` y `cancel`): copia `product_id.duration_type` al `lot_producing_id` solo en ese caso. Las
+  MOs cerradas conservan el `duration_type` histórico de su lote. Se ejecuta antes de
+  `--deactivate-legacy-automations`; `run_migracion.sh` ya lo pasa en el paso 00. Sin el flag solo
+  lista la que aún tenga el código Odoo 8; si ya está reparada no hace nada.
+- **«Aprobado automático de lotes» NO se repara**: es una automatización obsoleta de Odoo 8 (sus
+  campos `compliant_qualification` y `analysis_passed` ya no existen). En Odoo 18 el aprobado
+  automático es el flag de ruta `pharmadus_auto_approve_lot` de `pharmadus_base`
+  (`stock.lot._pharmadus_auto_approve_if_configured`, que además registra `approved_by` y
+  `approved_date`). `--deactivate-legacy-automations` la desactiva aunque alguien le hubiera puesto
+  ya un código compatible.
 
 Simulación (no escribe):
 
@@ -850,12 +863,18 @@ python3 migracion_pharmadus_8_18/scripts/fix_legacy_crons.py \
 ```bash
 python3 migracion_pharmadus_8_18/scripts/fix_legacy_crons.py \
   --config migracion_pharmadus_8_18/config.json \
-  --deactivate-legacy-api-crons --write
+--deactivate-legacy-api-crons --write
 ```
+
+- `--repair-known-automations`: repara la automatización conocida de duración del lote final antes de
+  desactivar las heredadas; se combina con `--deactivate-legacy-automations` como hace
+  `run_migracion.sh`. Si no se indica, solo se lista. El antiguo «Aprobado automático de lotes» no
+  se repara: queda para desactivar como obsoleto.
 
 - La reversión JSON guarda los valores anteriores y, para los crones eliminados, su nombre y el
   código de la acción; para los desactivados, el estado `active` previo, para poder reactivarlos
-  a mano.
+  a mano; y en `automation_code_repairs`, el `before_code`/`after_code` de las automatizaciones
+  conocidas reparadas.
 
 Resultado en el entorno de desarrollo (2026-10-28): 2 crones eliminados (161 «Jobs Garbage Collector»
 de un `queue_job` antiguo y 83 «Desmarcar presupuesto tras 35 minutos»), 8 filtros rellenados en los
@@ -1672,4 +1691,3 @@ rellenaron **104 líneas** con **0 errores** y 0 pendientes en la simulación po
 reversión de esta última pasada está en
 `/home/odoo/revert/migracion_prod_20261216_1410/revert/lot_names.json` (104 líneas; no
 rebobina las secuencias).
-

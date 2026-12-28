@@ -139,7 +139,7 @@ run_step() {
 }
 
 # 00: desactiva automatizaciones heredadas que abortan la creacion de operaciones de LdM.
-run_step 00 legacy_automations fix_legacy_crons.py --deactivate-legacy-automations --rev legacy_automations.json
+run_step 00 legacy_automations fix_legacy_crons.py --repair-known-automations --deactivate-legacy-automations --rev legacy_automations.json
 run_step 01 production_lines create_production_lines.py
 # 02: --write aqui solo guarda el mapa local que necesita el paso 03.
 run 02 lines_map python3 "$SCRIPTS/export_source_lines_map.py" --config "$CONFIG" --out "$RUN/sigi_lines_map.json" --write

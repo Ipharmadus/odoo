@@ -46,6 +46,21 @@ Tareas, todas idempotentes y sin efecto sin ``--write``:
    ``--deactivate-legacy-automations`` se desactivan; sin ese modificador solo se
    listan.
 
+7. **Automatizacion conocida de duracion del lote final**: repara el codigo de
+   «Correción tipo duración del lote final de producción» (``mrp.production``)
+   con ORM de Odoo 18, **solo para MOs abiertas** (estado distinto de ``done``
+   y ``cancel``). Asi las producciones abiertas se ajustan al ``duration_type``
+   del producto, pero los lotes de MOs cerradas conservan el valor historico
+   que se imprimio. Con ``--repair-known-automations`` se reescribe la accion
+   hija; sin ese modificador solo se lista. Se ejecuta antes de desactivar las
+   automatizaciones con API antigua.
+
+   «Aprobado automático de lotes» (``stock.lot``) **no se repara**: es obsoleta;
+   en Odoo 18 el aprobado automatico es el flag de ruta
+   ``pharmadus_auto_approve_lot`` de ``pharmadus_base``. Se desactiva con
+   ``--deactivate-legacy-automations`` aunque alguien le hubiera puesto ya un
+   codigo compatible.
+
 Con ``--write`` se escribe un JSON de reversion con los valores anteriores y los
 registros eliminados (nombre, accion y codigo) para poder recrearlos a mano.
 """
@@ -55,6 +70,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 from datetime import datetime
 
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -89,6 +105,33 @@ STALE_METHOD = "requeue_stuck_jobs"
 LEGACY_API_PATTERN = re.compile(r"^\s*model\.run\(\s*\[\s*(\d+)\s*\]\s*,?\s*\)\s*$")
 LEGACY_AUTOMATION_PATTERN = re.compile(r"\bcr\.|\bobject\b")
 PAGE = 500
+
+# Correccion puntual de la automatizacion heredada que si tiene equivalente en
+# Odoo 18. Se identifica por nombre (sin acentos ni mayusculas), modelo y
+# marcadores del codigo Odoo 8 original. Si el codigo ya es el nuevo, no se toca.
+# El estado se comprueba en el momento del on_write: solo se ajustan MOs abiertas
+# (draft/confirmed/progress/to_close); las cerradas conservan su historico.
+KNOWN_AUTOMATION_REPAIRS = {
+    "correcion tipo duracion del lote final de produccion": {
+        "model": "mrp.production",
+        "legacy_markers": ("object.final_lot_id", "stock_production_lot"),
+        "new_code": (
+            "for rec in records:\n"
+            "    if rec.state in ('done', 'cancel'):\n"
+            "        continue\n"
+            "    lote = rec.lot_producing_id\n"
+            "    if lote and rec.product_id.duration_type and rec.product_id.duration_type != lote.duration_type:\n"
+            "        lote.write({'duration_type': rec.product_id.duration_type})\n"
+        ),
+    },
+}
+
+# «Aprobado automático de lotes» ya no se repara: en Odoo 18 lo sustituye
+# pharmadus_base (flag de ruta pharmadus_auto_approve_lot, aplicado al recibir o
+# crear un lote, que ademas registra approved_by/approved_date). La automatizacion
+# vieja aprobaba todos los lotes de la compania 1 sin ese control. Se incluye en
+# la lista de desactivacion aunque alguien le hubiera puesto ya un codigo compatible.
+OBSOLETE_AUTOMATION_NAMES = {"aprobado automatico de lotes"}
 
 
 def parse_args(argv=None):
@@ -140,6 +183,15 @@ def parse_args(argv=None):
             "Desactiva las automatizaciones cuya accion usa 'object' o 'cr.', "
             "globals de Odoo 8 que ya no existen y que abortan la escritura que "
             "las dispara."
+        ),
+    )
+    parser.add_argument(
+        "--repair-known-automations",
+        action="store_true",
+        help=(
+            "Reescribe al ORM de Odoo 18 la automatizacion heredada conocida de "
+            "duracion del lote final (solo MOs abiertas). No repara la antigua "
+            "de aprobado automatico de lotes: esa queda como obsoleta."
         ),
     )
     parser.add_argument(
@@ -514,6 +566,117 @@ def task_cron_names(client, write, revert, skip_ids):
     return changes
 
 
+def _ascii_key(text):
+    normalized = unicodedata.normalize("NFKD", str(text or ""))
+    without_marks = "".join(c for c in normalized if not unicodedata.combining(c))
+    return " ".join(without_marks.lower().split())
+
+
+def task_known_automation_repairs(client, write, enabled, revert):
+    """Repara la automatizacion conocida de duracion del lote final (solo MOs abiertas)."""
+    log("\n--- 5-bis. automatizaciones conocidas con codigo Odoo 8 ---")
+    automations = read_all(
+        client,
+        "base.automation",
+        ["id", "name", "model_id", "active", "action_server_ids"],
+    )
+    if not automations:
+        log("  nada que hacer: no hay automatizaciones")
+        return 0
+
+    top_by_id = {}
+    all_action_ids = set()
+    for automation in automations:
+        ids = set(automation.get("action_server_ids") or [])
+        all_action_ids.update(ids)
+        for action in read_records(client, "ir.actions.server", ids, ["id", "child_ids"]):
+            top_by_id[action["id"]] = action
+            all_action_ids.update(action.get("child_ids") or [])
+    actions = {
+        action["id"]: action
+        for action in read_records(
+            client,
+            "ir.actions.server",
+            all_action_ids,
+            ["id", "name", "code", "child_ids"],
+        )
+    }
+    model_ids = {m2o_id(a.get("model_id")) for a in automations} - {None}
+    models = {
+        row["id"]: row["model"]
+        for row in read_records(client, "ir.model", model_ids, ["id", "model"])
+    }
+
+    candidates = []
+    seen = set()
+    for automation in automations:
+        spec = KNOWN_AUTOMATION_REPAIRS.get(_ascii_key(automation.get("name")))
+        if not spec:
+            continue
+        model = models.get(m2o_id(automation.get("model_id")))
+        if model and model != spec["model"]:
+            continue
+        ids_to_check = set(automation.get("action_server_ids") or [])
+        for action_id in list(ids_to_check):
+            top = top_by_id.get(action_id)
+            if top:
+                ids_to_check.update(top.get("child_ids") or [])
+        for action_id in sorted(ids_to_check):
+            action = actions.get(action_id)
+            if not action or action_id in seen:
+                continue
+            code = action.get("code") or ""
+            if code.strip() == spec["new_code"].strip():
+                continue
+            if all(marker in code for marker in spec["legacy_markers"]):
+                seen.add(action_id)
+                candidates.append((automation, spec, action))
+
+    if not candidates:
+        log("  nada que hacer: las automatizaciones conocidas ya usan el ORM de Odoo 18")
+        return 0
+    if not enabled:
+        log(
+            "  {} accion(es) de automatizacion conocida con codigo Odoo 8 "
+            "(no se tocan sin --repair-known-automations):".format(len(candidates))
+        )
+        for automation, spec, action in candidates[:20]:
+            log(
+                "    automatizacion {} {!r} | accion {} {!r}".format(
+                    automation["id"], automation["name"], action["id"], action["name"]
+                )
+            )
+        return 0
+
+    changed = 0
+    for automation, spec, action in candidates:
+        log(
+            "  {:<11} accion {} {!r} ({}) de automatizacion {} {!r}".format(
+                "REPARAR" if write else "REPARARIA",
+                action["id"],
+                action.get("name"),
+                spec["model"],
+                automation["id"],
+                automation["name"],
+            )
+        )
+        revert["automation_code_repairs"].append(
+            {
+                "automation_id": automation["id"],
+                "automation_name": automation["name"],
+                "action_id": action["id"],
+                "action_name": action.get("name"),
+                "model": spec["model"],
+                "before_code": action.get("code") or "",
+                "after_code": spec["new_code"],
+            }
+        )
+        changed += 1
+        if write:
+            client.write("ir.actions.server", [action["id"]], {"code": spec["new_code"]})
+    return changed
+
+
 def task_legacy_automations(client, write, enabled, revert):
     """Desactiva automatizaciones cuya accion (o accion hija) usa API antigua."""
     log("\n--- 6. automatizaciones con codigo heredado ---")
@@ -547,7 +710,15 @@ def task_legacy_automations(client, write, enabled, revert):
     }
 
     legacy = []
+    legacy_ids = set()
     for automation in automations:
+        if _ascii_key(automation.get("name")) in OBSOLETE_AUTOMATION_NAMES:
+            # Aunque su codigo se hubiera modernizado, esta automatizacion de
+            # Odoo 8 es obsoleta: en Odoo 18 el aprobado automatico de lotes es
+            # el flag de ruta pharmadus_auto_approve_lot de pharmadus_base.
+            legacy.append(automation)
+            legacy_ids.add(automation["id"])
+            continue
         codes = []
         for action_id in automation.get("action_server_ids") or []:
             action = actions.get(action_id)
@@ -560,15 +731,18 @@ def task_legacy_automations(client, write, enabled, revert):
                     codes.append(child.get("code") or "")
         if not codes:
             continue
-        if any(LEGACY_AUTOMATION_PATTERN.search(code) for code in codes):
+        if automation["id"] not in legacy_ids and any(
+            LEGACY_AUTOMATION_PATTERN.search(code) for code in codes
+        ):
             legacy.append(automation)
+            legacy_ids.add(automation["id"])
 
     if not legacy:
-        log("  nada que hacer: no hay automatizaciones con API antigua")
+        log("  nada que hacer: no hay automatizaciones con API antigua u obsoletas")
         return 0
     if not enabled:
         log(
-            "  {} automatizaciones con API antigua (no se tocan sin "
+            "  {} automatizaciones con API antigua u obsoletas (no se tocan sin "
             "--deactivate-legacy-automations):".format(len(legacy))
         )
         for automation in legacy[:20]:
@@ -634,6 +808,7 @@ def run(argv=None):
         "deactivated_automations": [],
         "workflow_updates": [],
         "cron_name_updates": [],
+        "automation_code_repairs": [],
     }
 
     stale_deleted, stale_ids = task_stale_queue_crons(target, delete_ids, args.write, revert)
@@ -651,6 +826,9 @@ def run(argv=None):
     legacy = task_legacy_api_crons(target, args.write, mode, revert, skip_ids)
     filters = task_workflow_filters(target, args.write, revert)
     names = task_cron_names(target, args.write, revert, skip_ids)
+    known = task_known_automation_repairs(
+        target, args.write, args.repair_known_automations, revert
+    )
     automations = task_legacy_automations(
         target, args.write, args.deactivate_legacy_automations, revert
     )
@@ -669,12 +847,17 @@ def run(argv=None):
     log("  filtros de workflow {}: {}".format(verb_fill, filters))
     log("  nombres de cron {}: {}".format(verb_name, names))
     log(
+        "  automatizaciones conocidas {}: {}".format(
+            "reparadas" if args.write else "a reparar", known
+        )
+    )
+    log(
         "  automatizaciones heredadas {}: {}".format(
             "desactivadas" if args.write else "a desactivar", automations
         )
     )
 
-    if args.write and (removed or legacy or filters or names or automations):
+    if args.write and (removed or legacy or filters or names or automations or known):
         path = args.revert_out or "crons_revert_{}.json".format(
             datetime.now().strftime("%Y%m%d-%H%M")
         )
