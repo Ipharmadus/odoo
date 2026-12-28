@@ -68,3 +68,29 @@ class TestStockPickingQualityValidation(TransactionCase):
         self.assertFalse(
             incoming.with_user(self.user).pharmadus_quality_validation_hidden
         )
+
+    def test_other_company_user_does_not_get_access_error(self):
+        """La ubicación de calidad es de otra compañía y no debe bloquear."""
+        other_company = self.env["res.company"].create({
+            "name": "Compañía de prueba calidad",
+        })
+        warehouse = self.env["stock.warehouse"].with_company(other_company).create({
+            "name": "Almacén compañía de prueba",
+            "code": "WHOT",
+            "company_id": other_company.id,
+        })
+        picking = self.env["stock.picking"].with_company(other_company).create({
+            "picking_type_id": warehouse.in_type_id.id,
+            "location_id": warehouse.lot_stock_id.id,
+            "location_dest_id": warehouse.lot_stock_id.id,
+        })
+        other_user = new_test_user(
+            self.env,
+            login="pharmadus_quality_val_other_company_user",
+            groups="base.group_user,stock.group_stock_user",
+            company_id=other_company.id,
+            company_ids=[(6, 0, [other_company.id])],
+        )
+        self.assertFalse(
+            picking.with_user(other_user).pharmadus_quality_validation_hidden
+        )

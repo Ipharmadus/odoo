@@ -21,16 +21,25 @@ class StockPicking(models.Model):
         ),
     )
 
-    @api.depends("picking_type_code", "location_id", "location_id.parent_path")
+    @api.depends(
+        "picking_type_code",
+        "location_id",
+        "location_id.parent_path",
+        "company_id",
+    )
     @api.depends_context("uid")
     def _compute_pharmadus_quality_validation_hidden(self):
+        # La ubicación de calidad es de la compañía 1 (Pharmadus Botanicals).
+        # Usuarios de otras compañías no pueden leerla por la regla
+        # multi-compañía de stock.location: la lectura debe hacerse en sudo.
         quality_root = self.env.ref(
             QUALITY_ROOT_LOCATION_XMLID, raise_if_not_found=False
-        )
+        ).sudo()
         is_quality_manager = self.env.user.has_group(QUALITY_MANAGER_GROUP_XMLID)
         for picking in self:
             is_quality_source = bool(
                 quality_root
+                and picking.company_id == quality_root.company_id
                 and picking.location_id
                 and picking.location_id._child_of(quality_root)
             )
