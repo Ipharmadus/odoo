@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-28T11:13:47+00:00",
+  "generated_at": "2026-12-28T13:32:10+00:00",
   "repo_root": "/opt/pharmadus/odoo/custom/src/pharmadus",
   "addons": {
     "pharmadus_base": {
       "path": "pharmadus_base",
       "manifest": {
         "name": "Pharmadus Base",
-        "version": "18.0.1.5.0",
+        "version": "18.0.1.6.0",
         "depends": [
           "base",
           "mail",
@@ -1297,6 +1297,14 @@
           "records": [
             {
               "id": "view_stock_move_operations_pharmadus_hide_lot_buttons",
+              "model": "ir.ui.view"
+            },
+            {
+              "id": "view_stock_move_line_operations_pharmadus_lot_clickable",
+              "model": "ir.ui.view"
+            },
+            {
+              "id": "view_stock_move_line_operations_pharmadus_lot_clickable_detailed",
               "model": "ir.ui.view"
             }
           ],

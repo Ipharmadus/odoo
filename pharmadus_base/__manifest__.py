@@ -3,7 +3,7 @@
 {
     "name": "Pharmadus Base",
     "summary": "Base module for Pharmadus-specific customizations",
-    "version": "18.0.1.5.0",
+    "version": "18.0.1.6.0",
     "category": "Hidden",
     "website": "https://github.com/Ipharmadus/odoo",
     "author": "Pharmadus Botanicals",

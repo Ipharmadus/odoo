@@ -22,3 +22,31 @@ class TestStockMoveLotButtons(TransactionCase):
             invisible = widgets[0].get("invisible") or ""
             self.assertIn("picking_code == 'incoming'", invisible)
             self.assertIn(display_field, invisible)
+
+    def test_internal_move_line_lot_column_is_visible_and_readonly(self):
+        """El lote de una transferencia interna se puede abrir desde las listas."""
+        cases = (
+            (
+                "stock.view_stock_move_line_operation_tree",
+                "parent.picking_code != 'internal'",
+                "picking_code != 'incoming'",
+            ),
+            (
+                "stock.view_stock_move_line_detailed_operation_tree",
+                "'internal'",
+                "context.get('picking_code') == 'internal'",
+            ),
+        )
+        for xmlid, column_expr, readonly_expr in cases:
+            view = self.env["stock.move.line"].get_view(
+                self.env.ref(xmlid).id, "list"
+            )
+            arch = etree.fromstring(view["arch"])
+            lot_fields = arch.xpath("//field[@name='lot_id']")
+            self.assertEqual(len(lot_fields), 1, xmlid)
+            self.assertIn(
+                column_expr, lot_fields[0].get("column_invisible") or "", xmlid
+            )
+            self.assertIn(
+                readonly_expr, lot_fields[0].get("readonly") or "", xmlid
+            )
