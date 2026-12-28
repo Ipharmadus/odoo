@@ -30,6 +30,7 @@ SOURCE_FIELDS = [
     "packing_internal",
     "packing",
     "box_elements",
+    "production_warning",
 ]
 
 TARGET_MATCH_FIELDS = ["name", "default_code", "company_id"]
@@ -243,6 +244,9 @@ def build_write_values(source_product, target_product, target, cache, issues):
         source_product.get("box_elements")
     )
     values["pharmadus_subgrouping"] = source_product.get("subgrouping") or False
+    values["pharmadus_production_warning"] = (
+        source_product.get("production_warning") or False
+    )
 
     for source_field_name, model_info in CATALOG_MODELS.items():
         target_field_name, model = model_info

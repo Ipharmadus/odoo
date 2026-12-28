@@ -6,7 +6,7 @@ Utilidades de consola para migrar datos de Pharmadus desde Odoo 8 hacia Odoo 18 
 
 - `config.example.json`: ejemplo de configuración para conexiones origen y destino.
 - `scripts/odoo_xmlrpc.py`: cliente XML-RPC reutilizable.
-- `scripts/migrate_product_specifications.py`: primer script para migrar los campos de la pestaña "Especificaciones" de `product.template`.
+- `scripts/migrate_product_specifications.py`: primer script para migrar los campos de la pestaña "Especificaciones" de `product.template`, incluido el aviso de producción (`production_warning` en Odoo 8 → `pharmadus_production_warning` en Odoo 18).
 - `scripts/migrate_product_extra_categories.py`: pasa las categorías extra de Odoo 8 (`categ_ids`, las ramas bajo `NoContable`) a etiquetas `product.tag` del producto en Odoo 18. Excluye `NoContable`, `Departamento`, `Para_Comisiones`, `Farmacia` y `Horeca`.
 - `scripts/migrate_product_expiry.py`: migra `use_time` de Odoo 8 a `expiration_time` (grupo `activar`), calcula `alert_time` como un tercio de la caducidad más 60 días, reinicia `use_time` y `removal_time` y activa `use_expiration_date`. Por defecto ejecuta `--sugerencias todas`: los productos que en SIGI solo tenían alerta también reciben `expiration_time = alert_time` y `alert_time = 60` (o `alert_time - 1` si es menor).
 - `scripts/migrate_user_signatures.py`: migra firmas de `res.users.signature_moved1` a `res.users.pharmadus_signature_image`.
@@ -72,6 +72,11 @@ Utilidades de consola para migrar datos de Pharmadus desde Odoo 8 hacia Odoo 18 
   destino, personalizaciones de SIGI que la migración arrastra a Odoo 18 y que siguen saliendo en el
   menú Imprimir del modelo actual (caso de la «Etiqueta cajón GTIN14» de `stock.production.lot`).
   Simula por defecto; `--write` para borrarlos y `--revert-out` para guardar la reversión.
+- `scripts/uninstall_mrp_product_warning.py`: desinstala el módulo privado redundante
+  `mrp_product_warning` y los módulos que dependen de él (en desarrollo,
+  `popup_warning2message`). El aviso de producción ya está en
+  `product.template.pharmadus_production_warning` de `pharmadus_base`. Simula por defecto; con
+  `--write` desinstala, guarda la reversión y es idempotente.
 - `scripts/migrate_supplier_delivery_note.py`: en el 8 el módulo `stock_reception` añade
   `stock.picking.supplier_delivery_note` («Albarán de proveedor»), campo que **no existe en el 18**.
   El script lo escribe en `stock.picking.origin` del 18 detrás del documento de origen (por defecto
@@ -181,6 +186,7 @@ ejecuciones pasadas, no el script de referencia.
 - `pharmadus_purchase_subline_id`
 - `pharmadus_grouping_id`
 - `pharmadus_subgrouping`
+- `pharmadus_production_warning`
 
 Los many2one se resuelven por `name`, no por `xml_id`.
 
@@ -205,12 +211,14 @@ Correspondencia principal entre Odoo 8 y Odoo 18:
 | `packing_internal` | `pharmadus_elements_per_outer_box` | Se lleva el valor real; admite 0. |
 | `packing` | `pharmadus_elements_per_display_box` | Se lleva el valor real; admite 0. |
 | `box_elements` | `pharmadus_elements_per_full_box` | Se normaliza a entero mínimo 1. |
+| `production_warning` | `pharmadus_production_warning` | Texto directo. La migración de módulo `18.0.1.5.0` copia o renombra la columna automáticamente al actualizar `pharmadus_base`. |
 
 Notas sobre los numéricos:
 
 - `qty` y `box_elements` se normalizan a entero mínimo 1: si el origen viene vacío, a cero o con un valor no válido, el script escribe `1`.
 - `packing_internal` y `packing` se llevan tal cual vengan de Odoo 8, **0 incluido**: el modelo admite 0 en caja contenedora y expositora. Si vienen vacíos o no numéricos se escribe `0`, y los negativos se recortan a `0`.
 - La correspondencia de cajas se basa en la estructura de la vista "Specs" de Odoo 8.
+- `production_warning` (Odoo 8) se copia tal cual a `pharmadus_production_warning` (Odoo 18), como texto libre; es el aviso que se muestra al fabricar el producto.
 - **Sublínea sin línea**: el modelo de Odoo 18 exige que la sublínea pertenezca a la línea, y en Odoo 8 hay 27 plantillas activas con sublínea y sin línea (y casos con la línea sin resolver en destino). En esos casos se limpia la sublínea en destino y se avisa; se cuentan en `warnings_subline_without_line`.
 - Los catálogos se resuelven solo con registros de la compañía del producto o sin compañía; si el único candidato es de otra compañía no se asigna.
 - Un error de escritura no aborta la pasada: se informa como `ERROR destino ...`, se cuenta en `errors` y se sigue con el siguiente producto.
@@ -1691,3 +1699,37 @@ rellenaron **104 líneas** con **0 errores** y 0 pendientes en la simulación po
 reversión de esta última pasada está en
 `/home/odoo/revert/migracion_prod_20261216_1410/revert/lot_names.json` (104 líneas; no
 rebobina las secuencias).
+
+## Módulo redundante de aviso de producción
+
+`scripts/uninstall_mrp_product_warning.py` garantiza que quede desinstalado el módulo privado
+`mrp_product_warning` (Comunitea/pharmadus), porque el aviso de producción ya vive en
+`product.template.pharmadus_production_warning` de `pharmadus_base`.
+
+El script:
+
+- lee `ir.module.module` e `ir.module.module.dependency` y calcula el cierre de dependientes
+  inversos de `mrp_product_warning`;
+- desinstala también los dependientes instalados: en desarrollo, `popup_warning2message`;
+- sin `--write` solo simula; con `--write` usa `button_immediate_uninstall`, la misma vía que el
+  botón de la interfaz, y guarda en `--revert-out` los módulos y su estado previo;
+- verifica después que todos quedan en estado `uninstalled`; es idempotente;
+- en `run_migracion.sh` es el paso `25 redundant_modules`.
+
+Uso:
+
+```bash
+# simulación
+python3 migracion_pharmadus_8_18/scripts/uninstall_mrp_product_warning.py \
+  --config migracion_pharmadus_8_18/config.json.comunitea
+
+# escritura, guardando la reversión
+python3 migracion_pharmadus_8_18/scripts/uninstall_mrp_product_warning.py \
+  --config migracion_pharmadus_8_18/config.json.comunitea --write \
+  --revert-out /home/odoo/revert/migracion_prod/revert/redundant_modules.json
+```
+
+Resultado en desarrollo (2026-12-28): se desinstalaron `mrp_product_warning` y
+`popup_warning2message`; `pharmadus_base` conservó los 393 avisos en
+`product.template.pharmadus_production_warning`. En Comunitea (`prod`) ambos módulos ya
+estaban desinstalados, por lo que la simulación no encuentra nada que hacer.

@@ -104,6 +104,44 @@ class ProductTemplate(models.Model):
     pharmadus_subgrouping = fields.Char(
         string="Subagrupación",
     )
+    pharmadus_production_warning = fields.Text(
+        string="Avisos para producción",
+        help="Avisos que se mostrarán al fabricar este producto.",
+    )
+
+    def _pharmadus_sync_production_warning_vals(self, vals):
+        """Mantiene al día el campo heredado production_warning si existe.
+
+        El módulo privado mrp_product_warning sigue declarando el campo
+        production_warning. Mientras esté instalado hay que escribir también su
+        campo para que la ficha de variante y los avisos de fabricación vean el
+        mismo texto que el campo con prefijo de Pharmadus.
+        """
+        if "production_warning" not in self._fields:
+            return vals
+        if "pharmadus_production_warning" in vals:
+            vals = dict(vals)
+            vals["production_warning"] = vals["pharmadus_production_warning"]
+        elif "production_warning" in vals:
+            vals = dict(vals)
+            vals["pharmadus_production_warning"] = vals["production_warning"]
+        return vals
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        if "production_warning" in self._fields:
+            vals_list = [
+                self._pharmadus_sync_production_warning_vals(vals)
+                for vals in vals_list
+            ]
+        return super().create(vals_list)
+
+    def write(self, vals):
+        if "production_warning" in self._fields and (
+            "pharmadus_production_warning" in vals or "production_warning" in vals
+        ):
+            vals = self._pharmadus_sync_production_warning_vals(vals)
+        return super().write(vals)
 
     # Formato propio del nombre visible: "nombre [referencia]" en lugar de
     # "[referencia] nombre" (addons/product/models/product_template.py).

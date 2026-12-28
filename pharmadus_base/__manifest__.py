@@ -3,7 +3,7 @@
 {
     "name": "Pharmadus Base",
     "summary": "Base module for Pharmadus-specific customizations",
-    "version": "18.0.1.4.0",
+    "version": "18.0.1.5.0",
     "category": "Hidden",
     "website": "https://github.com/Ipharmadus/odoo",
     "author": "Pharmadus Botanicals",
@@ -59,6 +59,7 @@
             "pharmadus_base/static/src/stock_forecasted/forecasted_details.xml",
         ],
     },
+    "pre_init_hook": "pre_init_hook",
     "installable": True,
     "application": False,
 }

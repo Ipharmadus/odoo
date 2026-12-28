@@ -32,6 +32,17 @@
                             <field name="pharmadus_subgrouping"/>
                         </group>
                     </group>
+                    <group
+                        name="pharmadus_production_warning"
+                        string="Avisos para producción"
+                    >
+                        <field
+                            name="pharmadus_production_warning"
+                            colspan="2"
+                            nolabel="1"
+                            placeholder="Escribe aquí los avisos para producción..."
+                        />
+                    </group>
                 </page>
             </xpath>
         </field>

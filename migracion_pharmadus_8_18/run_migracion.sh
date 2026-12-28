@@ -202,6 +202,9 @@ run_step 23 pricelists check_pricelists.py --csv "$PRICELISTS_CSV"
 # 24: la auditoria es solo lectura (no acepta --write).
 run 24 audit_expiry python3 "$SCRIPTS/audit_product_expiry.py" --config "$CONFIG" --csv "$RUN/audit_expiry.csv"
 
+# 25: retira el modulo privado redundante de aviso de produccion y sus dependientes.
+run_step 25 redundant_modules uninstall_mrp_product_warning.py --rev redundant_modules.json
+
 echo "FIN $(date -Is) errores=$FAILURES" >> "$OUT/runner.log"
 touch "$OUT/DONE"
 if [ "$FAILURES" -ne 0 ]; then
