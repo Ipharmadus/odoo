@@ -7,6 +7,7 @@ Utilidades de consola para migrar datos de Pharmadus desde Odoo 8 hacia Odoo 18 
 - `config.example.json`: ejemplo de configuración para conexiones origen y destino.
 - `scripts/odoo_xmlrpc.py`: cliente XML-RPC reutilizable.
 - `scripts/migrate_product_specifications.py`: primer script para migrar los campos de la pestaña "Especificaciones" de `product.template`, incluido el aviso de producción (`production_warning` en Odoo 8 → `pharmadus_production_warning` en Odoo 18).
+- `scripts/set_transport_subline_price_zero.py`: pone el precio de venta (`product.template.list_price`) a 0 en todas las plantillas de la sublínea «PH - Prest - Transporte» (activas y archivadas). Simula por defecto, es idempotente y admite `--revert-out`.
 - `scripts/migrate_product_extra_categories.py`: pasa las categorías extra de Odoo 8 (`categ_ids`, las ramas bajo `NoContable`) a etiquetas `product.tag` del producto en Odoo 18. Excluye `NoContable`, `Departamento`, `Para_Comisiones`, `Farmacia` y `Horeca`.
 - `scripts/migrate_product_expiry.py`: migra `use_time` de Odoo 8 a `expiration_time` (grupo `activar`), calcula `alert_time` como un tercio de la caducidad más 60 días, reinicia `use_time` y `removal_time` y activa `use_expiration_date`. Por defecto ejecuta `--sugerencias todas`: los productos que en SIGI solo tenían alerta también reciben `expiration_time = alert_time` y `alert_time = 60` (o `alert_time - 1` si es menor).
 - `scripts/migrate_user_signatures.py`: migra firmas de `res.users.signature_moved1` a `res.users.pharmadus_signature_image`.
@@ -72,6 +73,11 @@ Utilidades de consola para migrar datos de Pharmadus desde Odoo 8 hacia Odoo 18 
   destino, personalizaciones de SIGI que la migración arrastra a Odoo 18 y que siguen saliendo en el
   menú Imprimir del modelo actual (caso de la «Etiqueta cajón GTIN14» de `stock.production.lot`).
   Simula por defecto; `--write` para borrarlos y `--revert-out` para guardar la reversión.
+- `scripts/remove_legacy_production_actions.py`: retira del menú de acciones de `mrp.production`
+  las 8 acciones de servidor heredadas del flujo de producción de Odoo 8 (`Ready`, `Realizada`,
+  `Released`, `Final qty set`, `In production`, `Esperando Materias Primas`, `Nuevo` y
+  `Recomprobar disponibilidad`). Simula por defecto; con `--write` borra las acciones y guarda su
+  contenido completo en la reversión.
 - `scripts/uninstall_mrp_product_warning.py`: desinstala el módulo privado redundante
   `mrp_product_warning` y los módulos que dependen de él (en desarrollo,
   `popup_warning2message`). El aviso de producción ya está en
@@ -154,6 +160,9 @@ migracion_pharmadus_8_18/run_migracion.sh \
   `<run-dir>/<sim|write>/`; las reversiones van a `<run-dir>/revert/`.
 - El paso `06 expiry` pasa siempre `--sugerencias todas`, que además es el valor por
   defecto del script.
+- El paso `04b transport_price` ejecuta `set_transport_subline_price_zero.py` justo
+  después de `04 specs` y antes de `05 tags`: deja a 0 el precio de venta de las
+  plantillas cuya sublínea es «PH - Prest - Transporte».
 - Incluye, tras la fase bancaria (`14`), los ajustes de medios de pago aplicados el
   2026-12-17: `14b sepa_dd_journals` (`configure_sepa_dd_journals.py`), `14c sepa_dd_modes`
   (`reassign_sepa_dd_modes.py`), `14d cobro_cli_direction` (`fix_cobro_cli_direction.py`) y
@@ -1700,6 +1709,58 @@ reversión de esta última pasada está en
 `/home/odoo/revert/migracion_prod_20261216_1410/revert/lot_names.json` (104 líneas; no
 rebobina las secuencias).
 
+## Acciones de servidor heredadas del flujo de producción
+
+`scripts/remove_legacy_production_actions.py` retira del menú de acciones de `mrp.production`
+las ocho acciones de servidor que quedaron de Odoo 8:
+
+- `@ 2 - Avanzar flujo producción a "Ready"`
+- `@ 6 - Avanzar flujo producción a "Realizada" (usar si devuelve y no avanza error min() arg )`
+- `@ 5 - Avanzar flujo producción a "Released" (usar si no consume pero libera)`
+- `@ 4 - Avanzar flujo producción a "Final qty set"`
+- `@ 3 - Avanzar flujo producción a "In production"`
+- `@ Avanzar flujo producción a "Esperando Materias Primas"`
+- `@ Avanzar flujo producción a "Nuevo"`
+- `@ 1 - Recomprobar disponibilidad`
+
+En Odoo 8 avanzaban el flujo antiguo de la orden; al migrar quedaron como
+`ir.actions.server` enlazadas a `mrp.production` (`binding_model_id` con `binding_type =
+'action'`), así que seguían apareciendo en el menú de acciones del formulario. Su código usa
+`object`, `cr` y `model.run([...])`, que no existen en Odoo 18: si se pulsan, fallan.
+
+El script:
+
+- localiza las acciones por nombre normalizado (sin acentos, mayúsculas ni espacios
+  sobrantes) y comprobando que son de `mrp.production`; no toca las demás acciones del
+  modelo;
+- antes de borrar comprueba que no estén referenciadas por crones, automatizaciones, otra
+  acción padre ni que pertenezcan a una automatización; si lo están, las omite y lo avisa;
+- como `ir.actions.server` no tiene campo `active`, las retira con `unlink` (desaparecen el
+  menú y la acción) y guarda en `--revert-out` el contenido completo de las acciones
+  borradas para poder recrearlas;
+- es idempotente y sin `--write` solo simula; al terminar relee el menú de acciones con
+  `ir.actions.actions.get_bindings`;
+- en `run_migracion.sh` es el paso `17b production_actions`.
+
+Uso contra Comunitea:
+
+```bash
+# simulación
+python3 migracion_pharmadus_8_18/scripts/remove_legacy_production_actions.py \
+  --config migracion_pharmadus_8_18/config.json.comunitea
+
+# escritura, guardando la reversión
+python3 migracion_pharmadus_8_18/scripts/remove_legacy_production_actions.py \
+  --config migracion_pharmadus_8_18/config.json.comunitea --write \
+  --revert-out /home/odoo/revert/migracion_prod_20261228_legacy_actions/revert/production_actions.json
+```
+
+Resultado en Comunitea (`prod`, 2026-12-28): se localizaron las **8** acciones heredadas y se
+borraron con **0 errores**; el menú Action de `mrp.production` quedó con las **8** acciones
+estándar (Post WIP Accounting Entry, Mark as Done, Unreserve, Split, Merge, Plan based on
+Components Availability, Lock/Unlock y Scrap). La reversión está en
+`/home/odoo/revert/migracion_prod_20261228_legacy_actions/revert/production_actions.json`.
+
 ## Módulo redundante de aviso de producción
 
 `scripts/uninstall_mrp_product_warning.py` garantiza que quede desinstalado el módulo privado
@@ -1733,3 +1794,39 @@ Resultado en desarrollo (2026-12-28): se desinstalaron `mrp_product_warning` y
 `popup_warning2message`; `pharmadus_base` conservó los 393 avisos en
 `product.template.pharmadus_production_warning`. En Comunitea (`prod`) ambos módulos ya
 estaban desinstalados, por lo que la simulación no encuentra nada que hacer.
+
+## Precio 0 de los productos de la sublínea PH - Prest - Transporte
+
+`scripts/set_transport_subline_price_zero.py` pone el **precio de venta**
+(`product.template.list_price`) a 0 en todas las plantillas cuya sublínea es
+«PH - Prest - Transporte»: los transportistas y las recogidas de sede, que en
+Odoo 18 quedaron con el precio por defecto (1,00). No toca el coste
+(`standard_price`, que ya está a 0) ni las tarifas de venta (estas plantillas no
+tienen reglas fijas propias).
+
+- Solo lee y escribe en el Odoo 18 de la sección `target`: sirve igual para
+  `devel` (`config.json`) que para Comunitea (`config.json.comunitea`, producción).
+- Procesa las plantillas **activas y archivadas**; con `--active-only` se limita a
+  las activas.
+- Simula por defecto; con `--write` escribe el precio por bloques de 200,
+  guarda en `--revert-out` el `list_price` anterior de cada plantilla y relee
+  para comprobar que todas quedan a 0. Es idempotente: omite las que ya están a 0.
+- En `run_migracion.sh` es el paso `04b transport_price`, justo después de
+  `04 specs` (necesita que la sublínea ya esté asignada en destino) y antes de
+  `05 tags`.
+- Admite `--limit` y `--sample` para pruebas.
+
+```bash
+# simulación
+python3 migracion_pharmadus_8_18/scripts/set_transport_subline_price_zero.py \
+  --config migracion_pharmadus_8_18/config.json
+
+# escritura, guardando la reversión
+python3 migracion_pharmadus_8_18/scripts/set_transport_subline_price_zero.py \
+  --config migracion_pharmadus_8_18/config.json.comunitea --write \
+  --revert-out /home/odoo/revert/transport_price_zero_prod.json
+```
+
+Resultado de la simulación inicial (2026-12-29): en `devel` hay 36 plantillas con
+la sublínea, 1 ya a 0 y 35 a 1,00; en Comunitea (`prod`) hay 37, 36 a 1,00 (una de
+ellas archivada) y 1 ya a 0. Todas tienen `standard_price = 0`.

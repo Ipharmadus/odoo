@@ -145,6 +145,9 @@ run_step 01 production_lines create_production_lines.py
 run 02 lines_map python3 "$SCRIPTS/export_source_lines_map.py" --config "$CONFIG" --out "$RUN/sigi_lines_map.json" --write
 run_step 03 bom_ops add_production_line_operations.py --map "$RUN/sigi_lines_map.json" --keep-existing --rev bom_ops.json
 run_step 04 specs migrate_product_specifications.py
+# 04b: los productos de la sublinea PH - Prest - Transporte (transportistas y
+# recogidas) quedan con precio de venta 0. Depende de la sublinea que fija 04.
+run_step 04b transport_price set_transport_subline_price_zero.py --rev transport_price_zero.json
 run_step 05 tags migrate_product_extra_categories.py
 # 06: --sugerencias todas incluye el grupo revisar_solo_alerta (Mezcla 515, etc.).
 run_step 06 expiry migrate_product_expiry.py --sugerencias todas
@@ -186,6 +189,7 @@ fi
 
 run_step 16 crons fix_legacy_crons.py --rev crons.json
 run_step 17 reports remove_legacy_reports.py --rev legacy_reports.json
+run_step 17b production_actions remove_legacy_production_actions.py --rev production_actions.json
 run_step 18 expedition migrate_expedition_sent.py
 run_step 19 edi_images migrate_edi_partner_images.py
 run_step 20 edi_reports migrate_edi_reports.py
