@@ -1,6 +1,38 @@
 # Views, Menus, Actions And Data
 
-Generated: `2026-12-28T13:32:10+00:00`
+Generated: `2026-12-31T13:34:27+00:00`
+
+## pharmadus_account_payment_document_ext
+
+### XML Files
+
+| File | Records | Record Models |
+| --- | --- | --- |
+| pharmadus_account_payment_document_ext/views/account_move_views.xml | 3 | ir.ui.view |
+
+### Menus
+
+| ID | Name | Parent | Action | Groups | Sequence | File |
+| --- | --- | --- | --- | --- | --- | --- |
+|  |  |  |  |  |  |  |
+
+### Actions
+
+| ID | Name | Res Model | View Mode | File |
+| --- | --- | --- | --- | --- |
+|  |  |  |  |  |
+
+### Templates
+
+| ID | File |
+| --- | --- |
+|  |  |
+
+### CSV Files
+
+| File | Rows | Models |
+| --- | --- | --- |
+|  |  |  |
 
 ## pharmadus_base
 

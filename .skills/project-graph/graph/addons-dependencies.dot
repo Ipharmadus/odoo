@@ -1,6 +1,9 @@
 digraph pharmadus_addons {
   rankdir=LR;
   node [shape=box];
+  "pharmadus_account_payment_document_ext" [style=filled, fillcolor="#e8f0fe"];
+  "account" -> "pharmadus_account_payment_document_ext" [style=dashed];
+  "pharmadus_account_payment_document_ext" -> "account.move" [label="model", color="#888888"];
   "pharmadus_base" [style=filled, fillcolor="#e8f0fe"];
   "base" -> "pharmadus_base" [style=dashed];
   "mail" -> "pharmadus_base" [style=dashed];

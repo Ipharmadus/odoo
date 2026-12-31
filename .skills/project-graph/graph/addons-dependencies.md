@@ -1,9 +1,10 @@
 # Addons Dependencies
 
-Generated: `2026-12-28T13:32:10+00:00`
+Generated: `2026-12-31T13:34:27+00:00`
 
 | Addon | Display Name | Version | Depends | Installable |
 | --- | --- | --- | --- | --- |
+| pharmadus_account_payment_document_ext | Pharmadus Payment Document (Extended) | 18.0.1.0.0 | account | True |
 | pharmadus_base | Pharmadus Base | 18.0.1.6.0 | base, mail, sales_team, sale, purchase, purchase_requisition, stock, mrp, stock_lot_state, product_expiry, quality_control_oca, account, stock_account | True |
 | pharmadus_custom | Pharmadus Custom | 18.0.1.0.0 | sale, stock, purchase_stock, stock_landed_costs | True |
 | pharmadus_edi_reports | Pharmadus EDI Reports | 18.0.1.1.0 | pharmadus_stock_shipping, product_gtin_codes, sale | True |

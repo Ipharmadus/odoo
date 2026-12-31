@@ -1,7 +1,61 @@
 {
-  "generated_at": "2026-12-28T13:32:10+00:00",
+  "generated_at": "2026-12-31T13:34:27+00:00",
   "repo_root": "/opt/pharmadus/odoo/custom/src/pharmadus",
   "addons": {
+    "pharmadus_account_payment_document_ext": {
+      "path": "pharmadus_account_payment_document_ext",
+      "manifest": {
+        "name": "Pharmadus Payment Document (Extended)",
+        "version": "18.0.1.0.0",
+        "depends": [
+          "account"
+        ],
+        "data": [
+          "views/account_move_views.xml"
+        ],
+        "assets": {},
+        "installable": true,
+        "license": "AGPL-3",
+        "post_init_hook": "post_init_hook"
+      },
+      "models": [
+        {
+          "class": "AccountMove",
+          "file": "pharmadus_account_payment_document_ext/models/account_move.py",
+          "line": 6,
+          "name": null,
+          "inherit": "account.move",
+          "inherits": null,
+          "description": null,
+          "transient": null,
+          "field_types": [],
+          "comodels": []
+        }
+      ],
+      "xml": [
+        {
+          "file": "pharmadus_account_payment_document_ext/views/account_move_views.xml",
+          "records": [
+            {
+              "id": "view_move_form",
+              "model": "ir.ui.view"
+            },
+            {
+              "id": "view_out_invoice_tree",
+              "model": "ir.ui.view"
+            },
+            {
+              "id": "view_account_invoice_filter",
+              "model": "ir.ui.view"
+            }
+          ],
+          "menus": [],
+          "actions": [],
+          "templates": []
+        }
+      ],
+      "csv": []
+    },
     "pharmadus_base": {
       "path": "pharmadus_base",
       "manifest": {

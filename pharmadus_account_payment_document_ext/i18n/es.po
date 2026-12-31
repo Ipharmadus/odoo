@@ -1,0 +1,47 @@
+# Translation of Odoo Server.
+# This file contains the translation of the following modules:
+# 	* pharmadus_account_payment_document_ext
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: Odoo Server 18.0\n"
+"Report-Msgid-Bugs-To: \n"
+"Last-Translator: \n"
+"Language-Team: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: \n"
+"Plural-Forms: \n"
+
+#. module: pharmadus_account_payment_document_ext
+#: model:ir.model.fields,field_description:pharmadus_account_payment_document_ext.field_account_bank_statement_line__payment_document_delivered
+#: model:ir.model.fields,field_description:pharmadus_account_payment_document_ext.field_account_move__payment_document_delivered
+msgid "Payment Document Delivered"
+msgstr "Documento de pago entregado"
+
+#. module: pharmadus_account_payment_document_ext
+#: model_terms:ir.ui.view,arch_db:pharmadus_account_payment_document_ext.view_account_invoice_filter
+msgid "Payment Document Not Delivered"
+msgstr "Documento de pago no entregado"
+
+#. module: pharmadus_account_payment_document_ext
+#: model:ir.model.fields,field_description:pharmadus_account_payment_document_ext.field_account_bank_statement_line__payment_document_date
+#: model:ir.model.fields,field_description:pharmadus_account_payment_document_ext.field_account_move__payment_document_date
+msgid "Payment Document Delivery Date"
+msgstr "Fecha entrega documento de pago"
+
+#. module: pharmadus_account_payment_document_ext
+#: model:ir.model.fields,field_description:pharmadus_account_payment_document_ext.field_account_bank_statement_line__payment_date_planned
+#: model:ir.model.fields,field_description:pharmadus_account_payment_document_ext.field_account_move__payment_date_planned
+msgid "Payment Date Planned"
+msgstr "Fecha de pago planificada"
+
+#. module: pharmadus_account_payment_document_ext
+#: model_terms:ir.ui.view,arch_db:pharmadus_account_payment_document_ext.view_account_invoice_filter
+msgid "With Planned Payment Date"
+msgstr "Con fecha de pago planificada"
+
+#. module: pharmadus_account_payment_document_ext
+#: model_terms:ir.ui.view,arch_db:pharmadus_account_payment_document_ext.view_account_invoice_filter
+msgid "Without Planned Payment Date"
+msgstr "Sin fecha de pago planificada"

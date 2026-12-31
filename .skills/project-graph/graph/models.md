@@ -1,6 +1,12 @@
 # Models
 
-Generated: `2026-12-28T13:32:10+00:00`
+Generated: `2026-12-31T13:34:27+00:00`
+
+## pharmadus_account_payment_document_ext
+
+| Class | _name | _inherit | Comodels | Location |
+| --- | --- | --- | --- | --- |
+| AccountMove |  | account.move |  | pharmadus_account_payment_document_ext/models/account_move.py:6 |
 
 ## pharmadus_base
 
